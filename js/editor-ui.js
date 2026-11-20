@@ -56,7 +56,7 @@ P.buildUI = function () {
   this.navFit = iconBtn('fullscreen', 'Вписать в экран', () => this.fit(true));
   this.navAdd = iconBtn('plus', 'Добавить страницу', () => this.addPage());
   this.navMark = iconBtn('bookmark', 'Закладка', () => this.toggleBookmark());
-  this.zoomLab = h('button', { class: 'zoomlab', title: 'Масштаб 100%', onclick: () => this.zoomAt(this.rect.left + this.rect.width / 2, this.rect.top + this.rect.height / 2, 1 / this.vt.s) }, '100%');
+  this.zoomLab = h('button', { class: 'zoomlab', title: 'Масштаб и поворот', onclick: (e) => this.viewPopover(e.currentTarget) }, '100%');
   this.nav.append(this.navPrev, this.navLabel, this.navNext, this.navAdd, this.navMark, this.zoomLab, this.navFit);
   this.ctxbar = h('div', { class: 'ctxbar hidden' });
   this.textbar = h('div', { class: 'textbar hidden' });
@@ -123,12 +123,31 @@ P.refreshNav = function () {
 const _pos = P.positionUI;
 P.positionUI = function () {
   if (!this.zoomLab) return;
-  this.zoomLab.textContent = Math.round(this.vt.s * 100) + '%';
+  this.zoomLab.textContent = Math.round(this.vt.s * 100) + '%' + (Math.abs(this.vt.r || 0) > 0.5 ? ' ⟳' : '');
   if (!this._posRaf) this._posRaf = requestAnimationFrame(() => { this._posRaf = 0; this.placeCtx(); this.refreshNav(); });
 };
 P.onContentChanged = function () { clearTimeout(this._ctT); this._ctT = setTimeout(() => this.app.indexChanged && this.app.indexChanged(), 500); };
 P.closePopovers = function () { closeAllPopovers(); };
 
+P.viewPopover = function (btn) {
+  const box = h('div', { class: 'toolopts' });
+  const cx = () => this.rect.left + this.rect.width / 2, cy = () => this.rect.top + this.rect.height / 2;
+  const zs = h('input', { type: 'range', min: 0, max: 1000, value: 0 });
+  const zl = h('span', { class: 'sl-val' }, '');
+  const rs = h('input', { type: 'range', min: -180, max: 180, step: 1, value: 0 });
+  const rl = h('span', { class: 'sl-val' }, '');
+  const toS = (v) => Math.exp(Math.log(0.1) + (v / 1000) * (Math.log(24) - Math.log(0.1)));
+  const sync = () => { zs.value = Math.round(((Math.log(this.vt.s) - Math.log(0.1)) / (Math.log(24) - Math.log(0.1))) * 1000); zl.textContent = Math.round(this.vt.s * 100) + '%'; rs.value = Math.round(this.vt.r || 0); rl.textContent = Math.round(this.vt.r || 0) + '°'; };
+  zs.oninput = () => { this.zoomAt(cx(), cy(), toS(+zs.value) / this.vt.s); zl.textContent = Math.round(this.vt.s * 100) + '%'; };
+  rs.oninput = () => { this.setRotation(+rs.value); rl.textContent = Math.round(this.vt.r || 0) + '°'; };
+  const B = (label, fn) => h('button', { class: 'btn small', onclick: () => { fn(); sync(); } }, label);
+  box.append(h('label', { class: 'slider' }, h('span', { class: 'sl-lab' }, 'Масштаб'), zs, zl),
+    h('div', { class: 'row' }, B('−', () => this.zoomAt(cx(), cy(), 1 / 1.4)), B('+', () => this.zoomAt(cx(), cy(), 1.4)), B('100%', () => this.zoomAt(cx(), cy(), 1 / this.vt.s)), B('Вписать', () => this.fit(false))),
+    h('label', { class: 'slider' }, h('span', { class: 'sl-lab' }, 'Поворот'), rs, rl),
+    h('div', { class: 'row' }, B('⟲ 90°', () => this.rotateAt(cx(), cy(), -90)), B('⟳ 90°', () => this.rotateAt(cx(), cy(), 90)), B('Сбросить поворот', () => this.setRotation(0))),
+    h('p', { class: 'hint' }, 'Двумя пальцами можно приближать и поворачивать холст. С мышью: Ctrl + колесо — масштаб, Alt + колесо — поворот.'));
+  sync(); popover(btn, box, { cls: 'pop-tool', keep: false });
+};
 P.toggleBookmark = function () {
   const id = this.nb.pageOrder[this.cur]; const bm = this.nb.bookmarks || (this.nb.bookmarks = {});
   const had = !!bm[id];
@@ -378,12 +397,12 @@ P.buildTextbar = function () {
   t.strike = mk('strike', 'Зачёркнутый', () => this.fmt(R.toggleStrike));
   t.hl = mk('highlight', 'Выделение', (e) => this.highlightPicker(e.currentTarget));
   t.head = mk('font', 'Заголовок', (e) => this.headingPicker(e.currentTarget));
-  t.alignL = mk('alignl', 'По левому краю', () => this.alignText('left')); t.alignC = mk('alignc', 'По центру', () => this.alignText('center')); t.alignR = mk('alignr', 'По правому краю', () => this.alignText('right'));
+  t.alignL = mk('alignl', 'По левому краю', () => this.alignText('left')); t.alignJ = mk('alignj', 'По ширине', () => this.alignText('justify')); t.alignC = mk('alignc', 'По центру', () => this.alignText('center')); t.alignR = mk('alignr', 'По правому краю', () => this.alignText('right'));
   t.list = mk('list', 'Список', (e) => this.listPicker(e.currentTarget));
   t.lively = mk('hand', 'Живой почерк', (e) => this.livelyPicker(e.currentTarget));
   t.more = mk('more', 'Ещё', (e) => this.textMore(e.currentTarget));
   t.tableTools = mk('table', 'Таблица', (e) => this.tableOptions(e.currentTarget));
-  bar.append(t.font, h('div', { class: 'sizebox' }, h('button', { class: 'tiny', onclick: () => step(-2) }, '−'), t.size, h('button', { class: 'tiny', onclick: () => step(2) }, '+')), t.bold, t.italic, t.under, t.strike, t.hl, t.color, h('i', { class: 'vsep' }), t.head, t.alignL, t.alignC, t.alignR, t.list, t.lively, t.tableTools, t.more);
+  bar.append(t.font, h('div', { class: 'sizebox' }, h('button', { class: 'tiny', onclick: () => step(-2) }, '−'), t.size, h('button', { class: 'tiny', onclick: () => step(2) }, '+')), t.bold, t.italic, t.under, t.strike, t.hl, t.color, h('i', { class: 'vsep' }), t.head, t.alignL, t.alignC, t.alignR, t.alignJ, t.list, t.lively, t.tableTools, t.more);
 };
 P.alignText = function (a) { if (this.editing) this.fmt(R.setAlign, a); else this.setTextProp({ align: a }); };
 P.fontPicker = function (btn) {
@@ -433,6 +452,7 @@ P.livelyPicker = function (btn) {
 };
 P.textMore = function (btn) {
   const o = this.editing ? this.editing.o : this.selObjs()[0]; const box = h('div', { class: 'toolopts' });
+  if (o.type === 'text') { const sc = h('input', { type: 'checkbox', checked: !!o.snap }); sc.onchange = () => { this.holdEdit(); this.setTextProp({ snap: sc.checked }); }; box.append(h('label', { class: 'chk' }, sc, 'Строки по линиям листа (линейка / клетка)')); }
   box.append(h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Фон блока'), colorButton(o.fillColor || 'none', (c) => this.setTextProp({ fillColor: c === 'none' ? null : c }), { allowNone: true })));
   box.append(h('div', { class: 'orow' }, h('button', { class: 'btn small', onmousedown: (e) => e.preventDefault(), onclick: () => { this.holdEdit(); this.fmt(R.clearFormat); } }, 'Сбросить оформление'), h('button', { class: 'btn small', onmousedown: (e) => e.preventDefault(), onclick: () => { this.holdEdit(); closeAllPopovers(); this.insertLink(); } }, 'Ссылка…')));
   box.append(h('div', { class: 'orow' }, h('button', { class: 'btn small', onmousedown: (e) => e.preventDefault(), onclick: () => { this.holdEdit(); this.insertCheckbox(); closeAllPopovers(); } }, '☐ Чекбокс')));

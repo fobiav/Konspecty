@@ -6,6 +6,7 @@ import { THEMES, applyTheme, themeById, svgDataURI } from './themes.js';
 import { FONTS } from './fonts.js';
 import { colorButton, seg, slider } from './ui.js';
 import { assets } from './db.js';
+import { renderBackground } from './bgfx.js';
 import * as M from './model.js';
 
 const row = (label, el) => h('div', { class: 'frow' }, h('span', { class: 'flab' }, label), el);
@@ -92,12 +93,49 @@ export function settingsDialog(onChange) {
   // темы
   const grid = h('div', { class: 'themegrid' });
   const draw = () => { grid.replaceChildren(); THEMES.forEach((t) => {
-    const mk = (variant) => h('button', { class: 'themecard' + (S.theme === t.id && S.variant === variant ? ' on' : ''), onclick: () => { S.theme = t.id; S.variant = variant; applyTheme(t.id, variant); M.saveSettings(); draw(); onChange && onChange(); } },
-      h('span', { class: 'tc-prev', style: { background: variant === 'watercolor' ? `radial-gradient(circle at 20% 30%, ${t.pal.deco[0]}cc, transparent 55%), radial-gradient(circle at 80% 70%, ${t.pal.deco[2]}cc, transparent 55%), ${t.pal.bg}` : `linear-gradient(160deg, ${t.pal.bg}, ${t.pal.bg2})`, borderColor: t.pal.accent } }, h('i', { style: { background: t.pal.accent } }), h('i', { style: { background: t.pal.accent2 } })),
+    const mk = (variant) => h('button', { class: 'themecard' + (S.theme === t.id && S.variant === variant ? ' on' : ''), onclick: () => { S.theme = t.id; S.variant = variant; applyTheme(t.id, variant); M.saveSettings(); draw(); drawBg(); onChange && onChange(); } },
+      h('span', { class: 'tc-prev', style: { background: variant === 'watercolor' ? t.pal.bg : `linear-gradient(160deg, ${t.pal.bg}, ${t.pal.bg2})`, borderColor: t.pal.accent } }, variant === 'watercolor' ? [h('b', { class: 'tc-st', style: { mixBlendMode: t.dark ? 'screen' : 'multiply', backgroundColor: t.pal.accent, webkitMaskImage: `url("img/stain${1 + THEMES.indexOf(t) % 6}.webp")`, maskImage: `url("img/stain${1 + THEMES.indexOf(t) % 6}.webp")` } }), h('b', { class: 'tc-st b2', style: { mixBlendMode: t.dark ? 'screen' : 'multiply', backgroundColor: t.pal.deco[2], webkitMaskImage: `url("img/stain${1 + (THEMES.indexOf(t) + 3) % 6}.webp")`, maskImage: `url("img/stain${1 + (THEMES.indexOf(t) + 3) % 6}.webp")` } })] : null, h('i', { style: { background: t.pal.accent } }), h('i', { style: { background: t.pal.accent2 } })),
       h('span', { class: 'tc-name' }, t.name, h('small', {}, variant === 'watercolor' ? 'акварельная' : 'классическая')));
     grid.append(mk('classic'), mk('watercolor'));
   }); }; draw();
   box.append(h('div', { class: 'fsec-t' }, 'Тема оформления'), grid);
+  // фон приложения
+  const bgBox = h('div', { class: 'col bgset' });
+  const drawBg = () => {
+    bgBox.replaceChildren();
+    const isWc = S.variant === 'watercolor';
+    bgBox.append(seg([{ id: 'theme', name: isWc ? 'Акварельные пятна' : 'Цвета темы' }, { id: 'image', name: 'Своя картинка' }], S.bgMode, (v) => {
+      if (v === 'image' && !S.bgImage) { S.bgMode = 'image'; M.saveSettings(); drawBg(); return; }
+      S.bgMode = v; M.saveSettings(); renderBackground(); drawBg();
+    }));
+    if (S.bgMode === 'image') {
+      const prev = h('div', { class: 'bgprev' });
+      if (S.bgImage) assets.url(S.bgImage).then((u) => { if (u) prev.style.backgroundImage = `url("${u}")`; });
+      bgBox.append(prev, h('div', { class: 'row' },
+        h('button', { class: 'btn small primary', onclick: async () => {
+          const [f] = await pickFile('image/*'); if (!f) return;
+          try {
+            const r = await downscaleImage(f, 2600);
+            const id = await assets.put(r.blob, { name: f.name, w: r.w, h: r.h });
+            if (S.bgImage) assets.remove(S.bgImage);
+            S.bgImage = id; S.bgMode = 'image'; M.saveSettings(); await renderBackground(); drawBg();
+          } catch (e) { toast('Не удалось открыть картинку'); }
+        } }, S.bgImage ? 'Заменить картинку' : 'Выбрать картинку'),
+        S.bgImage ? h('button', { class: 'btn small danger', onclick: async () => { assets.remove(S.bgImage); S.bgImage = null; S.bgMode = 'theme'; M.saveSettings(); await renderBackground(); drawBg(); } }, 'Убрать') : null));
+      if (!S.bgImage) bgBox.append(h('p', { class: 'hint' }, 'Картинка хранится только на этом устройстве.'));
+    }
+    if (S.bgMode === 'image' || isWc) {
+      bgBox.append(
+        slider({ label: S.bgMode === 'image' ? 'Размытие' : 'Чёткость краёв (0 — чёткие)', min: 0, max: 40, value: S.bgBlur || 0, onInput: (v) => { S.bgBlur = v; M.saveSettings(); renderBackground(); }, fmt: (v) => v ? v + ' px' : 'нет' }),
+        slider({ label: 'Непрозрачность', min: 10, max: 100, value: S.bgOpacity ?? 100, onInput: (v) => { S.bgOpacity = v; M.saveSettings(); renderBackground(); }, fmt: (v) => v + '%' }));
+    }
+    if (isWc && S.bgMode !== 'image') {
+      const c = h('input', { type: 'checkbox', checked: S.wcPaper !== false }); c.onchange = () => { S.wcPaper = c.checked; M.saveSettings(); renderBackground(); };
+      bgBox.append(h('label', { class: 'chk big' }, c, h('span', {}, 'Фактура акварельной бумаги')));
+    }
+  };
+  drawBg();
+  box.append(h('div', { class: 'fsec-t' }, 'Фон приложения'), bgBox);
   box.append(h('div', { class: 'fsec-t' }, 'Рисование'), tg('Рисовать пальцем', 'fingerDraw', 'Если выключить — пальцем только листать и двигать, рисует лишь стилус'),
     tg('Защита от ладони', 'palmReject', 'Касания ладонью во время письма стилусом игнорируются'), tg('Выравнивать линии и фигуры при задержке пера', 'straighten'), tg('Сглаживать линии', 'smooth'),
     slider({ label: 'Сила сглаживания', min: 0, max: 100, value: Math.round(S.smoothLevel * 100), onInput: (v) => { S.smoothLevel = v / 100; M.saveSettings(); }, fmt: (v) => v + '%' }),

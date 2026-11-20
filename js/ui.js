@@ -29,7 +29,7 @@ export function popover(anchor, content, { side = 'auto', cls = '', onClose, kee
   place(); requestAnimationFrame(place);
   p.__place = place;
   const off = (e) => {
-    if (p.contains(e.target) || (anchor.contains && anchor.contains(e.target)) || e.target.closest('.popover,.dialog,.overlay')) return;
+    if (p.contains(e.target) || (anchor.contains && anchor.contains(e.target)) || e.target.closest('.popover')) return;
     p.__onClose && p.__onClose(); p.remove(); removeEventListener('pointerdown', off, true);
   };
   if (!keep) setTimeout(() => addEventListener('pointerdown', off, true), 0);
@@ -103,6 +103,7 @@ export async function colorPopover(anchor, value, onPick, { allowNone = false } 
     if (!p.colors.includes(c)) p.colors.push(c); await M.palettes.save(p); saveBtn.textContent = 'Добавлено ✓';
   } }, '+ В мою палитру');
   box.append(h('div', { class: 'cgroup' }, h('div', { class: 'clabel' }, 'Свой цвет'), sv, hue, h('div', { class: 'row' }, prev, hex, saveBtn)));
+  box.append(h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn small primary', onclick: () => closeAllPopovers() }, 'Готово')));
   upd();
   popover(anchor, box, { cls: 'pop-color', width: 268 });
 }

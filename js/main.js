@@ -10,6 +10,7 @@ import { notebookSettingsDialog, settingsDialog, searchDialog, pickNotebookPage 
 import { printDialog } from './print.js';
 import { backupDialog, importBackup } from './backup.js';
 import { openFontMaker } from './fontmaker.js';
+import { renderBackground } from './bgfx.js';
 import { newObj } from './objects.js';
 import * as R from './richtext.js';
 import { assets } from './db.js';
@@ -25,6 +26,7 @@ class App {
   async start() {
     await M.loadSettings();
     applyTheme(M.settings.theme, M.settings.variant);
+    renderBackground();
     injectFontLinks();
     db.persist();
     M.autoPurgeOld && M.autoPurgeOld(30).catch(() => {});

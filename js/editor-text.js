@@ -4,6 +4,7 @@ import * as R from './richtext.js';
 import { clone } from './util.js';
 import { newObj } from './objects.js';
 import * as M from './model.js';
+import { ruleGrid } from './paper.js';
 
 const P = Editor.prototype;
 const emptyCell = () => ({ html: '' });
@@ -119,6 +120,7 @@ P.setTextProp = function (patch) {
   const apply = () => t.forEach((o) => Object.assign(o, patch));
   if (this.editing) { apply(); const v = this.views.get(pageId); v.update(this.editing.o); this.editing.dirty = true; this.measureEditing(); }
   else this.tx(pageId, t.map((o) => o.id), apply);
+  if (['size', 'font', 'lh', 'snap', 'ls'].some((k) => k in patch)) requestAnimationFrame(() => requestAnimationFrame(() => { const ids = t.filter((o) => o.snap).map((o) => o.id); if (ids.length) this.snapText(pageId, ids, { record: !this.editing }); }));
 };
 
 document.addEventListener('selectionchange', () => {
@@ -186,4 +188,28 @@ P.moveCell = function (d) {
 P.cellFromEvent = function (e) {
   const td = e.target.closest && e.target.closest('td'); if (!td) return null;
   return [+td.dataset.r, +td.dataset.c];
+};
+
+// ---------- Привязка строк текста к линиям листа ----------
+P.snapText = function (pageId, ids, { record = false } = {}) {
+  const rg = ruleGrid(this.nb.bg); const page = this.pages.get(pageId); const v = this.views.get(pageId);
+  if (!rg || !page || !v) return false;
+  const todo = ids.map((id) => page.objects.find((o) => o.id === id)).filter((o) => o && o.type === 'text' && o.snap && !o.rot);
+  if (!todo.length) return false;
+  const m = record ? this.beginMutation(pageId, todo.map((o) => o.id)) : null;
+  let changed = false;
+  todo.forEach((o) => {
+    const el = v.els.get(o.id); const inn = el && el.querySelector('.tx-in'); if (!inn) return;
+    const first = inn.firstElementChild || inn;
+    const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:0;height:100px;vertical-align:baseline';
+    first.insertBefore(probe, first.firstChild);
+    let off = 100, n = probe; while (n && n !== el) { off += n.offsetTop; n = n.offsetParent; }
+    probe.remove();
+    if (n !== el) return;
+    const k = Math.round((o.y + off - rg.off) / rg.step);
+    const ny = Math.round((rg.off + k * rg.step - off) * 100) / 100;
+    if (Math.abs(ny - o.y) > 0.15) { o.y = ny; v.update(o); changed = true; }
+  });
+  if (m) { if (changed) this.commitMutation(m); }
+  return changed;
 };

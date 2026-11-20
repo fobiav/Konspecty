@@ -5,6 +5,7 @@ import { INK, newObj, strokeEl, updateStrokeEl, objBBox, hitObj, rotPt } from '.
 import { frameSVG } from './decor.js';
 import { clamp, dist, uid, h } from './util.js';
 import * as M from './model.js';
+import { ruleGrid } from './paper.js';
 
 const P = Editor.prototype;
 const DRAW_TOOLS = new Set(['pen', 'pencil', 'gel', 'fountain', 'marker', 'brush', 'eraser']);
@@ -161,7 +162,7 @@ P.onUp = function (e, cancelled = false) {
 };
 
 // ---------- Перемещение холста ----------
-P.bookFlipEligible = function () { return this.nb.kind === 'pages' && this.nb.view === 'book' && this.atFit; };
+P.bookFlipEligible = function () { return this.nb.kind === 'pages' && this.nb.view === 'book' && this.atFit && !(this.vt.r || 0); };
 
 P.beginPan = function (e) {
   this.op = { kind: 'pan', pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, vt0: { ...this.vt }, flip: this.bookFlipEligible(), moved: false, target: e.target };
@@ -188,13 +189,13 @@ P.animateTo = function (to, ms = 180) {
   const from = { ...this.vt }, t0 = performance.now();
   const step = (t) => {
     const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
-    this.setVT(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, from.s + (to.s - from.s) * e);
+    this.setVT(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, from.s + (to.s - from.s) * e, { r: (from.r || 0) + ((to.r || 0) - (from.r || 0)) * e });
     if (k < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 };
 P.clampVT = function () {
-  if (this.isInf) return;
+  if (this.isInf || (this.vt.r || 0)) return;
   const r = this.rect, s = this.vt.s; const b = this.bounds();
   const marginX = Math.min(120, r.width * 0.3), marginY = Math.min(120, r.height * 0.3);
   const minX = marginX - (b.x + b.w) * s, maxX = r.width - marginX - b.x * s;
@@ -208,6 +209,7 @@ P.onWheel = function (e) {
   if (e.target.closest('.tx-in[data-editing="1"]') && !e.ctrlKey) return;
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) { this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0115)); return; }
+  if (e.altKey) { this.rotateAt(e.clientX, e.clientY, -e.deltaY * 0.15); return; }
   const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
   if (this.bookFlipEligible() && Math.abs(dx) > Math.abs(dy) * 1.5 && Math.abs(dx) > 40) {
     const now = performance.now(); if (now - (this._lastFlip || 0) > 450) { this._lastFlip = now; dx > 0 ? this.next() : this.prev(); }
@@ -221,7 +223,7 @@ P.onWheel = function (e) {
 P.beginGesture = function () {
   const pts = [...this.pointers.values()].filter((p) => p.type === 'touch').slice(0, 2);
   const c = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-  this.gesture = { ids: pts.map((p) => p.id), c0: c, d0: Math.max(10, dist([pts[0].x, pts[0].y], [pts[1].x, pts[1].y])), vt0: { ...this.vt }, flip: this.bookFlipEligible(), swiped: false, zoomed: false };
+  this.gesture = { ids: pts.map((p) => p.id), c0: c, d0: Math.max(10, dist([pts[0].x, pts[0].y], [pts[1].x, pts[1].y])), a0: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x), rot: false, vt0: { ...this.vt }, flip: this.bookFlipEligible(), swiped: false, zoomed: false };
   this.stage.classList.add('panning');
 };
 P.moveGesture = function () {
@@ -231,13 +233,22 @@ P.moveGesture = function () {
   const d = Math.max(10, dist([ps[0].x, ps[0].y], [ps[1].x, ps[1].y]));
   const k = d / g.d0;
   const r = this.rect;
-  if (g.flip && !g.zoomed && Math.abs(k - 1) < 0.08) {
+  const daRaw = (((Math.atan2(ps[1].y - ps[0].y, ps[1].x - ps[0].x) - g.a0) * 180) / Math.PI + 540) % 360 - 180;
+  if (g.flip && !g.zoomed && Math.abs(k - 1) < 0.08 && Math.abs(daRaw) < 9) {
     g.swiped = true; this.setVT(g.vt0.x + (c.x - g.c0.x), g.vt0.y, g.vt0.s); return;
   }
   g.zoomed = true; g.swiped = false;
-  const s2 = clamp(g.vt0.s * k, this.minScale(), 10);
-  const wpx = (g.c0.x - r.left - g.vt0.x) / g.vt0.s, wpy = (g.c0.y - r.top - g.vt0.y) / g.vt0.s;
-  this.setVT(c.x - r.left - wpx * s2, c.y - r.top - wpy * s2, s2);
+  const s2 = clamp(g.vt0.s * k, this.minScale(), 24);
+  // поворот двумя пальцами (включается после небольшого «проворота», чтобы не мешал масштабированию)
+  let da = ((Math.atan2(ps[1].y - ps[0].y, ps[1].x - ps[0].x) - g.a0) * 180) / Math.PI; da = ((da + 540) % 360) - 180;
+  if (!g.rot && Math.abs(da) > 9) g.rot = true;
+  let r2 = g.vt0.r || 0; if (g.rot) { r2 += da; }
+  if (g.rot && Math.abs(Math.abs(((r2 + 180) % 360 + 360) % 360 - 180) % 90) < 4) { r2 = Math.round(r2 / 90) * 90; }
+  r2 = ((r2 + 180) % 360 + 360) % 360 - 180;
+  const a0 = ((g.vt0.r || 0) * Math.PI) / 180, c0 = Math.cos(a0), sn0 = Math.sin(a0);
+  const px0 = g.c0.x - r.left - g.vt0.x, py0 = g.c0.y - r.top - g.vt0.y;
+  const wx = (c0 * px0 + sn0 * py0) / g.vt0.s, wy = (-sn0 * px0 + c0 * py0) / g.vt0.s;
+  this.pinVT(wx, wy, c.x - r.left, c.y - r.top, s2, r2);
 };
 P.endGesture = function () {
   const g = this.gesture; this.gesture = null; this.stage.classList.remove('panning');
@@ -376,13 +387,13 @@ P.endTap = function (op, e, cancelled) {
   const hit = this.hitTest(op.wx, op.wy, { onlyText: true });
   if (hit) { this.select([hit.obj.id], hit.pageId); this.setTool('select'); this.startEdit(hit.obj, hit.pageId, { x: e.clientX, y: e.clientY }); return; }
   const to = this.toolOpts('text');
-  const o = newObj('text', { x: op.wx - op.pg.e.x - 6, y: op.wy - op.pg.e.y - to.size * 0.75, w: Math.min(360, Math.max(160, (op.pg.e.w || 600) - (op.wx - op.pg.e.x) - 12)), size: to.size, color: to.color, font: to.font || undefined });
+  const o = newObj('text', { x: op.wx - op.pg.e.x - 6, y: op.wy - op.pg.e.y - to.size * 0.75, w: Math.min(360, Math.max(160, (op.pg.e.w || 600) - (op.wx - op.pg.e.x) - 12)), size: to.size, color: to.color, font: to.font || undefined, snap: !!ruleGrid(this.nb.bg) && M.settings.snapText !== false });
   if (to.font) o.font = to.font;
   if (to.lively) o.lively = true;
   if (op.pg.e.w && o.x + o.w > op.pg.e.w - 8) o.x = Math.max(8, op.pg.e.w - o.w - 8);
   this.addObjs(page.id, [o]);
   this.setTool('select');
-  requestAnimationFrame(() => this.startEdit(o, page.id, null));
+  requestAnimationFrame(() => { this.snapText(page.id, [o.id]); this.startEdit(o, page.id, null); });
 };
 
 // ---------- Создание фигур, рамок, баннеров, таблиц перетаскиванием ----------

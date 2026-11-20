@@ -16,6 +16,8 @@ export const settings = {
   recentColors: [], markers: [], activeTool: 'pen',
   tools: {}, lastBackup: 0, shelfView: 'shelf', lastOpen: null,
   userStickers: [],
+  bgMode: 'theme', bgImage: null, bgBlur: 0, bgOpacity: 100, wcPaper: true,
+  snapText: true, rotateGesture: true,
 };
 export async function loadSettings() {
   const s = await db.getMeta('settings', null);

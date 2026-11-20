@@ -60,16 +60,15 @@ export function applyTheme(id, variant = 'classic') {
   root.dataset.variant = variant;
   root.dataset.dark = t.dark ? '1' : '0';
   if (variant === 'watercolor') {
-    const svg = wc([p.accent2, p.deco[0], p.deco[1], p.soft, p.deco[4]], 11 + THEMES.indexOf(t) * 7, 1400, 900, { base: p.bg, blobs: 9, alpha: [0.25, 0.5] });
-    set('bg-image', svgURL(svg));
-    const card = wc([p.accent2, p.soft, p.deco[1]], 31 + THEMES.indexOf(t), 700, 500, { base: p.card, blobs: 5, alpha: [0.14, 0.3], grain: false });
-    set('card-image', svgURL(card));
+    set('bg-image', `linear-gradient(${p.bg}, ${p.bg})`);
+    set('card-image', `url("${new URL('../img/paper.webp', import.meta.url).href}")`);
   } else {
     set('bg-image', `linear-gradient(160deg, ${p.bg} 0%, ${p.bg2} 100%)`);
     set('card-image', 'none');
   }
   const meta = document.querySelector('meta[name=theme-color]');
   if (meta) meta.content = p.bg;
+  window.dispatchEvent(new Event('kf-theme'));
 }
 
 // Наборы цветов для рисования

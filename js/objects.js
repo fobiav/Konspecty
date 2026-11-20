@@ -117,6 +117,13 @@ function fillText(el, o, ctx) {
     display: isText ? 'block' : 'flex', flexDirection: 'column',
     justifyContent: isText ? '' : ({ top: 'flex-start', middle: 'center', bottom: 'flex-end' }[o.valign || 'top']),
   });
+  const rg = isText && o.snap && ctx && ctx.ruleGrid ? ctx.ruleGrid() : null;
+  tx.classList.toggle('snap', !!rg);
+  if (rg) {
+    const lh = (sz) => Math.max(1, Math.round((sz * 1.2) / rg.step)) * rg.step;
+    tx.style.lineHeight = lh(o.size || 20) + 'px';
+    [[1, 1.9], [2, 1.5], [3, 1.25], [4, 1.1]].forEach(([l, em]) => tx.style.setProperty('--lh' + l, Math.max(1, Math.ceil(((o.size || 20) * em * 1.1) / rg.step)) * rg.step + 'px'));
+  }
   if (isText && o.fillColor) { tx.style.background = o.fillColor; tx.style.borderRadius = (o.radius || 0) + 'px'; } else { tx.style.background = ''; }
   let inn = tx.querySelector(':scope > .tx-in');
   if (!inn) { inn = h('div', { class: 'tx-in' }); tx.append(inn); }

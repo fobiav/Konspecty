@@ -2,7 +2,7 @@
 import { h, clamp, clone, uid, pageSize, debounce } from './util.js';
 import * as M from './model.js';
 import { PageView } from './pageview.js';
-import { paperStyle } from './paper.js';
+import { ruleGrid, paperStyle } from './paper.js';
 import { objBBox, invalidate } from './objects.js';
 import { applyTheme } from './themes.js';
 
@@ -13,7 +13,7 @@ export class Editor {
   constructor(app, nb) {
     this.app = app; this.nb = nb;
     this.pages = new Map(); this.views = new Map();
-    this.vt = { x: 0, y: 0, s: 1 };
+    this.vt = { x: 0, y: 0, s: 1, r: 0 };
     this.cur = clamp(nb.lastPage || 0, 0, nb.pageOrder.length - 1);
     this.layout = []; this.spread = false;
     this.sel = new Set(); this.selPage = null;
@@ -79,6 +79,7 @@ export class Editor {
     return {
       getObj: (id) => page.objects.find((o) => o.id === id),
       paperStyle: () => paperStyle(this.nb.bg),
+      ruleGrid: () => ruleGrid(this.nb.bg),
     };
   }
   pageOf(id) { return this.pages.get(id); }
@@ -86,34 +87,56 @@ export class Editor {
   get isInf() { return this.nb.kind === 'infinite' || this.nb.kind === 'board'; }
 
   // ---------- Преобразование вида ----------
-  toWorld(cx, cy) { const r = this.rect; return [(cx - r.left - this.vt.x) / this.vt.s, (cy - r.top - this.vt.y) / this.vt.s]; }
-  toScreen(wx, wy) { const r = this.rect; return [wx * this.vt.s + this.vt.x + r.left, wy * this.vt.s + this.vt.y + r.top]; }
+  toWorld(cx, cy) {
+    const r = this.rect, v = this.vt; const px = cx - r.left - v.x, py = cy - r.top - v.y;
+    const a = ((v.r || 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    return [(c * px + sn * py) / v.s, (-sn * px + c * py) / v.s];
+  }
+  toScreen(wx, wy) {
+    const r = this.rect, v = this.vt; const a = ((v.r || 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    return [v.x + v.s * (c * wx - sn * wy) + r.left, v.y + v.s * (sn * wx + c * wy) + r.top];
+  }
+  // сдвиг так, чтобы мировая точка (wx,wy) оказалась в экранной точке (px,py) (координаты сцены)
+  pinVT(wx, wy, px, py, s, r) {
+    const a = (r * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    this.setVT(px - s * (c * wx - sn * wy), py - s * (sn * wx + c * wy), s, { r });
+  }
 
-  setVT(x, y, s, { soft = false } = {}) {
+  setVT(x, y, s, opts = {}) {
     this.vt.x = x; this.vt.y = y; this.vt.s = s;
+    if (opts.r !== undefined) this.vt.r = opts.r;
     this.applyVT();
   }
   applyVT() {
-    const { x, y, s } = this.vt;
-    this.world.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+    const { x, y, s } = this.vt; const r = this.vt.r || 0;
+    this.world.style.willChange = 'transform';
+    this.world.style.transform = `translate(${x}px, ${y}px) rotate(${r}deg) scale(${s})`;
+    clearTimeout(this._wcT);
+    this._wcT = setTimeout(() => { this.world.style.willChange = 'auto'; }, 160); // после жеста слой перерисовывается в новом масштабе — без потери чёткости
     this.stage.style.setProperty('--s', s);
     this.stage.style.setProperty('--inv', 1 / s);
     if (this.isInf) this.updateInfPaper();
-    this.atFit = Math.abs(s - this.fitScale) < this.fitScale * 0.02;
+    this.atFit = Math.abs(s - this.fitScale) < this.fitScale * 0.02 && Math.abs(r) < 0.5;
     if (this.nb.view === 'scroll' && this.nb.kind === 'pages') this.scheduleSync();
     this.positionUI && this.positionUI();
     this.saveViewSoon();
   }
   updateInfPaper() {
-    const { x, y, s } = this.vt;
+    const { x, y, s } = this.vt; const rot = this.vt.r || 0;
+    const W = this.stage.clientWidth || this.rect.width, H = this.stage.clientHeight || this.rect.height;
+    const D = Math.ceil(Math.hypot(W, H)) + 4; const el = this.paperBg;
+    Object.assign(el.style, { left: (W - D) / 2 + 'px', top: (H - D) / 2 + 'px', width: D + 'px', height: D + 'px', right: 'auto', bottom: 'auto', transform: `rotate(${rot}deg)` });
+    const a = (rot * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    const ox = x - W / 2, oy = y - H / 2; // мировой ноль относительно центра сцены
+    const lx = D / 2 + (c * ox + sn * oy), ly = D / 2 + (-sn * ox + c * oy);
     if (this.nb.kind === 'board') {
-      Object.assign(this.paperBg.style, { backgroundColor: '', backgroundImage: 'radial-gradient(circle, rgba(120,110,150,.28) 1.4px, transparent 1.8px)', backgroundSize: `${28 * s}px ${28 * s}px`, backgroundPosition: `${x}px ${y}px`, backgroundBlendMode: 'normal' });
+      Object.assign(el.style, { backgroundColor: '', backgroundImage: 'radial-gradient(circle, rgba(120,110,150,.28) 1.4px, transparent 1.8px)', backgroundSize: `${28 * s}px ${28 * s}px`, backgroundPosition: `${lx}px ${ly}px`, backgroundBlendMode: 'normal' });
       return;
     }
     const st = paperStyle(this.nb.bg, s);
-    Object.assign(this.paperBg.style, st);
+    Object.assign(el.style, st);
     const sizes = st.backgroundSize.split(', ');
-    this.paperBg.style.backgroundPosition = sizes.map(() => `${x}px ${y}px`).join(', ');
+    el.style.backgroundPosition = sizes.map(() => `${lx}px ${ly}px`).join(', ');
   }
 
   scheduleSync() {
@@ -123,10 +146,16 @@ export class Editor {
 
   zoomAt(cx, cy, k) {
     const r = this.rect; const px = cx - r.left, py = cy - r.top;
-    const ns = clamp(this.vt.s * k, this.minScale(), 10);
-    const k2 = ns / this.vt.s;
-    this.setVT(px - (px - this.vt.x) * k2, py - (py - this.vt.y) * k2, ns);
+    const ns = clamp(this.vt.s * k, this.minScale(), 24);
+    const [wx, wy] = this.toWorld(cx, cy);
+    this.pinVT(wx, wy, px, py, ns, this.vt.r || 0);
   }
+  rotateAt(cx, cy, dr) {
+    const r = this.rect; const [wx, wy] = this.toWorld(cx, cy);
+    let nr = (this.vt.r || 0) + dr; nr = ((nr + 180) % 360 + 360) % 360 - 180;
+    this.pinVT(wx, wy, cx - r.left, cy - r.top, this.vt.s, nr);
+  }
+  setRotation(deg) { const r = this.rect; this.rotateAt(r.left + r.width / 2, r.top + r.height / 2, deg - (this.vt.r || 0)); }
   minScale() { return Math.min(0.08, this.fitScale * 0.5); }
 
   bounds() {
@@ -151,7 +180,7 @@ export class Editor {
     let s, x, y;
     if (this.isInf) {
       const saved = this.curPage() && this.curPage().view;
-      if (saved && !this._forceFit) { this.fitScale = saved.fs || 1; this.setVT(saved.x, saved.y, saved.s); this.atFit = false; return; }
+      if (saved && !this._forceFit) { this.fitScale = saved.fs || 1; this.setVT(saved.x, saved.y, saved.s, { r: saved.r || 0 }); this.atFit = false; return; }
       const b = this.bounds();
       if (this.nb.kind === 'board') {
         s = clamp(Math.min((r.width - 2 * pad) / (b.w + 120), (r.height - 2 * pad - 60) / (b.h + 120)), 0.1, 1.2);
@@ -171,7 +200,7 @@ export class Editor {
       x = (r.width - b.w * s) / 2 - b.x * s; y = 52 + (avail.h + 24 - b.h * s) / 2 + pad / 2 - b.y * s;
     }
     this._forceFit = false;
-    this.setVT(x, y, s);
+    this.setVT(x, y, s, { r: 0 });
     this.atFit = true;
   }
 
@@ -205,8 +234,9 @@ export class Editor {
 
   visibleLayout() {
     if (this.nb.kind === 'pages' && this.nb.view === 'scroll') {
-      const r = this.rect, s = this.vt.s;
-      const top = (-this.vt.y) / s - r.height / s * 0.6, bot = (-this.vt.y + r.height) / s + r.height / s * 0.6;
+      const r = this.rect;
+      const ys = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].map(([a, b]) => this.toWorld(a, b)[1]);
+      const mg = r.height / this.vt.s * 0.6; const top = Math.min(...ys) - mg, bot = Math.max(...ys) + mg;
       return this.layout.filter((e) => e.y + e.h >= top && e.y <= bot);
     }
     return this.layout;
@@ -242,7 +272,7 @@ export class Editor {
 
   updateCurFromScroll() {
     if (!(this.nb.kind === 'pages' && this.nb.view === 'scroll')) return;
-    const cy = (-this.vt.y + this.rect.height * 0.4) / this.vt.s;
+    const cy = this.toWorld(this.rect.left + this.rect.width / 2, this.rect.top + this.rect.height * 0.4)[1];
     let best = 0;
     this.layout.forEach((e, i) => { if (cy >= e.y - GAP / 2) best = i; });
     if (best !== this.cur) { this.cur = best; this.nb.lastPage = best; this.refreshUI && this.refreshUI(); }
@@ -387,7 +417,7 @@ export class Editor {
     clearTimeout(this._vtT);
     if (!this.isInf) return;
     const p = this.curPage(); if (!p) return;
-    p.view = { x: this.vt.x, y: this.vt.y, s: this.vt.s, fs: this.fitScale };
+    p.view = { x: this.vt.x, y: this.vt.y, s: this.vt.s, r: this.vt.r || 0, fs: this.fitScale };
     M.savePage(p);
   }
 

@@ -251,7 +251,7 @@ P.endTransform = function (op, e, cancelled) {
     return;
   }
   if (op.mut) {
-    // таблица/текст могли поменять высоту
+    if (op.kind === 'move') this.snapText(op.page.id, op.ids);
     this.commitMutation(op.mut);
   }
 };

@@ -63,6 +63,7 @@ export const I = {
   highlight: "<path d='M4 21h10M9 16l8-9 3 3-8 9H9z'/>",
   alignl: "<path d='M4 6h16M4 10h10M4 14h16M4 18h10'/>",
   alignc: "<path d='M4 6h16M7 10h10M4 14h16M7 18h10'/>",
+  alignj: "<path d='M4 6h16M4 10h16M4 14h16M4 18h16'/>",
   alignr: "<path d='M4 6h16M10 10h10M4 14h16M10 18h10'/>",
   grid: "<rect x='4' y='4' width='16' height='16'/><path d='M4 9.300h16M4 14.600h16M9.300 4v16M14.600 4v16'/>",
   dots: "<circle cx='6' cy='6' r='1'/><circle cx='12' cy='6' r='1'/><circle cx='18' cy='6' r='1'/><circle cx='6' cy='12' r='1'/><circle cx='12' cy='12' r='1'/><circle cx='18' cy='12' r='1'/><circle cx='6' cy='18' r='1'/><circle cx='12' cy='18' r='1'/><circle cx='18' cy='18' r='1'/>",

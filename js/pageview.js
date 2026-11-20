@@ -1,6 +1,6 @@
 // Вид страницы: слои (рисунок под / объекты / рисунок над), фон бумаги, переплёт
 import { h, pageSize } from './util.js';
-import { paperStyle, tornPolygon } from './paper.js';
+import { paperStyle, tornPolygon, ruleGrid } from './paper.js';
 import { renderObj, fillEl, strokeEl, updateStrokeEl, measureText, measureTable } from './objects.js';
 import { svgDataURI } from './themes.js';
 import { mix } from './util.js';
@@ -140,7 +140,7 @@ export function buildStatic(nb, page, { region = null, filter = null, paper = tr
   const under = mkSvg('ink0'), layer = h('div', { class: 'objs' }), over = mkSvg('ink1');
   world.append(under, layer, over);
   const byId = new Map(page.objects.map((o) => [o.id, o]));
-  const ctx = { getObj: (id) => byId.get(id), paperStyle: () => paperStyle(nb.bg) };
+  const ctx = { getObj: (id) => byId.get(id), paperStyle: () => paperStyle(nb.bg), ruleGrid: () => ruleGrid(nb.bg) };
   const objs = filter ? page.objects.filter(filter) : page.objects;
   for (const o of objs) {
     if (o.type === 'stroke') { (o.layer === 0 ? under : over).append(strokeEl(o)); }

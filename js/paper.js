@@ -24,6 +24,17 @@ export const PAPER_COLORS = ['#ffffff', '#fffdf7', '#fff8e8', '#fdf0f3', '#f4eef
 
 export const defaultBg = () => ({ type: 'grid', color: '#fffdf7', line: '#cfc8dc', size: 24, texture: 'none', torn: false, holes: false });
 
+// Линии, к которым привязывается текст: шаг и положение базовой линии внутри шага
+export function ruleGrid(bg) {
+  if (!bg || bg.type === 'blank') return null;
+  const s = Math.max(8, +bg.size || 24);
+  if (bg.type === 'grid') return { step: s, off: 0 };
+  if (bg.type === 'dots') return { step: s, off: s / 2 };
+  if (bg.type === 'narrow') { const n = Math.max(14, Math.round(s * 0.9)); return { step: n, off: n - 1 }; }
+  if (bg.type === 'wide') { const n = Math.max(24, Math.round(s * 1.45)); return { step: n, off: n - 1 }; }
+  return null;
+}
+
 const texCache = {};
 function textureSVG(id) {
   const f = (inner, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">${inner}${extra}</svg>`;
