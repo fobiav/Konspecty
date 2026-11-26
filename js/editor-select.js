@@ -16,7 +16,7 @@ P.hitTest = function (wx, wy, opts = {}) {
   const tol = (this.pointers && [...this.pointers.values()].some((p) => p.type === 'touch') ? 12 : 6) / this.vt.s;
   const ctx = this.objCtx(page);
   const objs = page.objects;
-  const ok = (o) => !(opts.skip && o.id === opts.skip) && !(opts.noConnectors && o.type === 'connector');
+  const ok = (o) => !(opts.skip && o.id === opts.skip) && !(opts.noConnectors && o.type === 'connector') && (!o.flow || opts.flow);
   if (!opts.noStrokes && !opts.onlyText) for (let i = objs.length - 1; i >= 0; i--) { const o = objs[i]; if (o.type === 'stroke' && o.layer !== 0 && hitObj(o, lx, ly, tol, ctx)) return { pageId: page.id, obj: o }; }
   for (let i = objs.length - 1; i >= 0; i--) {
     const o = objs[i];
@@ -169,7 +169,7 @@ P.endSelRegion = function (op, e, cancelled) {
   const R = { x: Math.min(op.sx, op.lx), y: Math.min(op.sy, op.ly), w: Math.abs(op.lx - op.sx), h: Math.abs(op.ly - op.sy) };
   const pts = op.pts;
   for (const o of page.objects) {
-    if (o.type === 'sheet') continue;
+    if (o.type === 'sheet' || o.flow) continue;
     const bb = objBBox(o, ctx); if (!isFinite(bb.x)) continue;
     if (op.kind === 'marquee') {
       if (o.type === 'stroke') { let any = false; for (let i = 0; i < o.pts.length; i += 2) if (o.pts[i] >= R.x && o.pts[i] <= R.x + R.w && o.pts[i + 1] >= R.y && o.pts[i + 1] <= R.y + R.h) { any = true; break; } if (any) ids.push(o.id); }
@@ -252,6 +252,7 @@ P.endTransform = function (op, e, cancelled) {
   }
   if (op.mut) {
     if (op.kind === 'move') this.snapText(op.page.id, op.ids);
+    if (this.anchorStrokes) this.anchorStrokes(op.page.id, op.ids);
     this.commitMutation(op.mut);
   }
 };
@@ -429,7 +430,7 @@ P.toggleCheck = function (li) {
 };
 P.selectAll = function () {
   const pageId = this.activePageId(); const page = this.pages.get(pageId); if (!page) return;
-  const ids = page.objects.filter((o) => o.type !== 'sheet').map((o) => o.id); this.select(ids, pageId);
+  const ids = page.objects.filter((o) => o.type !== 'sheet' && !o.flow).map((o) => o.id); this.select(ids, pageId);
 };
 P.alignSel = function (how) {
   const objs = this.selObjs().filter((o) => o.type !== 'stroke' && o.type !== 'connector'); if (objs.length < 2) return;

@@ -5,7 +5,7 @@ import { applyTheme } from './themes.js';
 import { injectFontLinks, customFonts, preloadAllFonts } from './fonts.js';
 import { Shelf } from './shelf.js';
 import { Editor } from './editor.js';
-import './editor-input.js'; import './editor-select.js'; import './editor-text.js'; import './editor-ui.js'; import './editor-extra.js';
+import './editor-input.js'; import './editor-select.js'; import './editor-text.js'; import './editor-ui.js'; import './editor-extra.js'; import './flow.js';
 import { notebookSettingsDialog, settingsDialog, searchDialog, pickNotebookPage } from './dialogs.js';
 import { printDialog } from './print.js';
 import { backupDialog, importBackup } from './backup.js';

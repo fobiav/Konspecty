@@ -13,7 +13,7 @@ import { assets } from './db.js';
 const P = Editor.prototype;
 const TOOLS = [
   ['select', 'Выбор и перемещение'], ['lasso', 'Лассо'], ['pen', 'Ручка'], ['pencil', 'Карандаш'], ['gel', 'Гелевая ручка'], ['fountain', 'Перьевая ручка'],
-  ['marker', 'Маркер'], ['brush', 'Кисть'], ['eraser', 'Ластик'], ['text', 'Текст'], ['shape', 'Фигуры'], ['frame', 'Рамка с текстом'],
+  ['marker', 'Маркер'], ['brush', 'Кисть'], ['eraser', 'Ластик'], ['doc', 'Печатать на листе (как в Word)'], ['text', 'Текстовый блок'], ['shape', 'Фигуры'], ['frame', 'Рамка с текстом'],
   ['banner', 'Баннер'], ['table', 'Таблица'], ['connector', 'Стрелка / связь'], ['sticker', 'Стикеры'], ['image', 'Картинка'],
 ];
 const SIZE_RANGE = { pen: [1, 14], pencil: [1, 12], gel: [1, 14], fountain: [2, 20], marker: [6, 40], brush: [3, 50], eraser: [8, 80] };
@@ -26,7 +26,7 @@ P.buildUI = function () {
   this.dockHandle = h('div', { class: 'dock-handle', title: 'Перетащите, чтобы переместить' }, ico('move', 16));
   this.dockTools = h('div', { class: 'dock-tools' });
   this.toolBtns = {};
-  TOOLS.forEach(([id, title]) => {
+  TOOLS.filter(([id]) => id !== 'doc' || this.nb.kind === 'pages').forEach(([id, title]) => {
     const b = h('button', { class: 'tbtn', title, dataset: { tool: id }, onclick: (e) => this.onToolClick(id, b, e) }, ico(id, 22));
     this.toolBtns[id] = b; this.dockTools.append(b);
   });
@@ -62,7 +62,7 @@ P.buildUI = function () {
   this.textbar = h('div', { class: 'textbar hidden' });
   ov.append(this.topbar, this.dock, this.nav, this.ctxbar, this.textbar);
   this.layoutDock();
-  this.on(window, 'resize', () => this.layoutDock());
+  this.on(window, 'resize', () => { this.layoutDock(); this.layoutTextbar(); });
   this.ctxSoon = (() => { let t = 0; return () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => this.updateTextbar()); }; })();
 };
 
@@ -73,6 +73,13 @@ P.layoutDock = function () {
   if (pos) { d.style.left = clamp(pos.x, 0, innerWidth - 60) + 'px'; d.style.top = clamp(pos.y, 0, innerHeight - 60) + 'px'; d.style.transform = 'none'; d.style.bottom = d.style.right = 'auto'; }
   else if (S.toolbarVertical) { d.style.left = '10px'; d.style.top = '50%'; d.style.transform = 'translateY(-50%)'; d.style.bottom = 'auto'; }
   else { d.style.left = '50%'; d.style.top = 'auto'; d.style.bottom = '58px'; d.style.transform = 'translateX(-50%)'; }
+};
+P.layoutTextbar = function () {
+  const bar = this.textbar; if (!bar) return; const pos = M.settings.textbarPos;
+  if (pos) {
+    const w = bar.offsetWidth || 300, hh = bar.offsetHeight || 46;
+    Object.assign(bar.style, { left: clamp(pos.x, 0, Math.max(0, innerWidth - w)) + 'px', top: clamp(pos.y, 0, Math.max(0, innerHeight - hh)) + 'px', right: 'auto', margin: '0' });
+  } else Object.assign(bar.style, { left: '', top: '', right: '', margin: '' });
 };
 P.bindDockDrag = function () {
   const hd = this.dockHandle;
@@ -90,6 +97,7 @@ P.onToolClick = function (id, btn) {
   if (id === 'sticker') { this.openStickers(btn); return; }
   if (id === 'image') { this.insertImage(); return; }
   if (id === 'lasso') { this.selMode = 'lasso'; this.setTool('select'); this.refreshUI(); this.toolOptions(btn, 'lasso'); return; }
+  if (id === 'doc') { this.setTool('doc'); this.refreshUI(); this.startFlowTool(); return; }
   if (id === 'select') this.selMode = 'marquee';
   if (this.tool === id && id !== 'select') { this.toolOptions(btn, id); return; }
   this.setTool(id);
@@ -371,7 +379,7 @@ P.updateTextbar = function () {
   const show = !this.readMode && (this.editing || (textObjs.length && textObjs.length === objs.length));
   if (!show) { bar.classList.add('hidden'); return; }
   if (!this._tbBuilt) this.buildTextbar();
-  bar.classList.remove('hidden');
+  bar.classList.remove('hidden'); this.layoutTextbar();
   const o = this.editing ? this.editing.o : textObjs[0];
   const q = this.editing ? R.queryFormat(this.editing.inn, R.getRange(this.editing.inn)) : {};
   const t = this._tb;
@@ -402,6 +410,15 @@ P.buildTextbar = function () {
   t.lively = mk('hand', 'Живой почерк', (e) => this.livelyPicker(e.currentTarget));
   t.more = mk('more', 'Ещё', (e) => this.textMore(e.currentTarget));
   t.tableTools = mk('table', 'Таблица', (e) => this.tableOptions(e.currentTarget));
+  const grip = h('div', { class: 'dock-handle tb-grip', title: 'Перетащите панель куда удобно (двойное касание — вернуть наверх)' }, ico('move', 16));
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); this.holdEdit();
+    const r = bar.getBoundingClientRect(); const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    grip.onpointermove = (ev) => { this.holdEdit(); M.settings.textbarPos = { x: ev.clientX - dx, y: ev.clientY - dy }; this.layoutTextbar(); };
+    grip.onpointerup = () => { grip.onpointermove = null; M.saveSettings(); };
+  });
+  grip.addEventListener('dblclick', () => { M.settings.textbarPos = null; M.saveSettings(); this.layoutTextbar(); });
+  bar.append(grip);
   bar.append(t.font, h('div', { class: 'sizebox' }, h('button', { class: 'tiny', onclick: () => step(-2) }, '−'), t.size, h('button', { class: 'tiny', onclick: () => step(2) }, '+')), t.bold, t.italic, t.under, t.strike, t.hl, t.color, h('i', { class: 'vsep' }), t.head, t.alignL, t.alignC, t.alignR, t.alignJ, t.list, t.lively, t.tableTools, t.more);
 };
 P.alignText = function (a) { if (this.editing) this.fmt(R.setAlign, a); else this.setTextProp({ align: a }); };

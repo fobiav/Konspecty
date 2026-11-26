@@ -29,7 +29,7 @@ P.setToolOpt = function (t, patch) {
 };
 
 P.setTool = function (t) {
-  if (this.tool === 'text' && t !== 'text') this.stopEdit && this.stopEdit();
+  if ((this.tool === 'text' || this.tool === 'doc') && t !== this.tool) this.stopEdit && this.stopEdit();
   this.tool = t;
   if (t !== 'select') { /* оставляем выделение, чтобы свойства можно было менять */ }
   if (DRAW_TOOLS.has(t) || t === 'shape' || t === 'connector' || t === 'text' || t === 'frame' || t === 'banner' || t === 'table') this.clearSel(true);
@@ -60,8 +60,16 @@ P.isDrawTool = function (t = this.tool) { return !!INK[t] || t === 'eraser'; };
 
 function pointerInfo(e) { return { x: e.clientX, y: e.clientY, type: e.pointerType, t: performance.now(), sx: e.clientX, sy: e.clientY, id: e.pointerId }; }
 
+// попадание в квадратик чек-листа (он слева от текста пункта)
+export function chkHit(e) {
+  const li = e.target && e.target.closest && e.target.closest('ul[data-mk=chk] > li'); if (!li) return null;
+  const r = li.getBoundingClientRect(); return e.clientX < r.left + 2 ? li : null;
+}
 P.onDown = function (e) {
   if (e.target.closest('.tx-in[data-editing="1"]')) return;
+  if (!this.readMode && e.pointerType !== 'pen' || ['select', 'text', 'hand'].includes(this.tool)) {
+    const li = chkHit(e); if (li && !this.readMode) { e.preventDefault(); this.toggleCheck(li); return; }
+  }
   if (e.target.closest('.tbctl')) return;
   const info = pointerInfo(e); this.pointers.set(e.pointerId, info);
   if (e.pointerType === 'pen') this.lastPen = performance.now();
@@ -99,6 +107,7 @@ P.beginTool = function (e) {
   if (t === 'eraser') return this.beginErase(e, wx, wy);
   if (INK[t]) return this.beginStroke(e, wx, wy);
   if (t === 'text') return this.beginTextTap(e, wx, wy);
+  if (t === 'doc') { this.beginTextTap(e, wx, wy); if (this.op) this.op.doc = true; return; }
   if (t === 'shape' || t === 'frame' || t === 'banner' || t === 'table') return this.beginDragCreate(e, wx, wy);
   if (t === 'connector') return this.beginConnector(e, wx, wy);
 };
@@ -321,6 +330,7 @@ P.endStroke = function (op, e, cancelled) {
     o = op.sb.finish(wx - op.ox, wy - op.oy);
   }
   this.addObjs(op.pg.e.id, [o], { select: false });
+  if (this.anchorStrokes) { this.anchorStrokes(op.pg.e.id, [o.id]); }
 };
 
 // ---------- Ластик ----------
@@ -384,6 +394,7 @@ P.beginTextTap = function (e, wx, wy) {
 P.endTap = function (op, e, cancelled) {
   if (cancelled || op.moved) return;
   const page = this.pages.get(op.pg.e.id);
+  if (op.doc) { this.flowTap(page.id, e); return; }
   const hit = this.hitTest(op.wx, op.wy, { onlyText: true });
   if (hit) { this.select([hit.obj.id], hit.pageId); this.setTool('select'); this.startEdit(hit.obj, hit.pageId, { x: e.clientX, y: e.clientY }); return; }
   const to = this.toolOpts('text');
@@ -479,8 +490,8 @@ P.endConnector = function (op, e, cancelled) {
 P.onDblClick = function (e) {
   if (this.readMode) return;
   const [wx, wy] = this.toWorld(e.clientX, e.clientY);
-  const hit = this.hitTest(wx, wy, { onlyText: true });
-  if (hit) { this.select([hit.obj.id], hit.pageId); this.startEdit(hit.obj, hit.pageId, { x: e.clientX, y: e.clientY }); }
+  const hit = this.hitTest(wx, wy, { onlyText: true, flow: true });
+  if (hit) { if (!hit.obj.flow) this.select([hit.obj.id], hit.pageId); this.startEdit(hit.obj, hit.pageId, { x: e.clientX, y: e.clientY }); }
 };
 
 P.handleReadTap = function (target, e) {

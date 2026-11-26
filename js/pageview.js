@@ -57,9 +57,9 @@ export class PageView {
     if (this.inf) return;
     const d = h('div', { class: 'pg-decor' });
     if (bg.holes) { [0.17, 0.5, 0.83].forEach((f) => d.append(h('i', { class: 'hole', style: { top: (this.rect.h * f) + 'px' } }))); }
-    if (!this.ed.spread && nb.cover && nb.cover.binding && nb.cover.binding !== 'none' && nb.cover.binding !== 'sewn') {
-      const svg = bindingBackground(nb.cover.binding, nb.cover.color);
-      if (svg) d.append(h('div', { class: 'bind', style: { backgroundImage: `url("${svgDataURI(svg)}")`, width: (nb.cover.binding === 'disc' ? 34 : 30) + 'px' } }));
+    if (!this.ed.spread && nb.cover && nb.cover.binding && nb.cover.binding !== 'none') {
+      const svg = bindingBackground('spiral', nb.cover.color);
+      if (svg) d.append(h('div', { class: 'bind', style: { backgroundImage: `url("${svgDataURI(svg)}")`, width: '30px' } }));
     }
     this.decor = d;
     this.el.append(d);

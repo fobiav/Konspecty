@@ -69,7 +69,12 @@ export function colorButton(value, onChange, { allowNone = false, title = 'Цв�
 export async function colorPopover(anchor, value, onPick, { allowNone = false } = {}) {
   const pals = await M.palettes.list();
   const box = h('div', { class: 'colorpop' });
-  const pick = (c) => { addRecent(c); onPick(c); };
+  const pick = (c) => {
+    addRecent(c); value = c;
+    box.querySelectorAll('.cgrid .cell').forEach((b) => b.classList.toggle('on', (b.title || b.dataset.tip) === c));
+    if (/^#[0-9a-f]{6}$/i.test(c)) { [hh, ss, vv] = hexToHsv(c); upd(false); }
+    onPick(c);
+  };
   const grid = (colors, label) => h('div', { class: 'cgroup' }, h('div', { class: 'clabel' }, label),
     h('div', { class: 'cgrid' }, colors.map((c) => h('button', { class: 'cell' + (c === value ? ' on' : ''), style: { background: c }, title: c, onclick: () => pick(c) }))));
   if (allowNone) box.append(h('div', { class: 'cgroup' }, h('button', { class: 'btn small', onclick: () => onPick('none') }, 'Без цвета')));
@@ -81,7 +86,7 @@ export async function colorPopover(anchor, value, onPick, { allowNone = false } 
     box.append(g);
   });
   // своя палитра: круг (оттенок) + квадрат (насыщенность / яркость)
-  let [hh, ss, vv] = hexToHsv(/^#/.test(value) ? value : '#b9a3e6');
+  var [hh, ss, vv] = hexToHsv(/^#/.test(value) ? value : '#b9a3e6');
   const sv = h('div', { class: 'sv' }, h('i', { class: 'knob' }));
   const hue = h('div', { class: 'hue' }, h('i', { class: 'knob' }));
   const hex = h('input', { class: 'inp hex', value: hsvToHex(hh, ss, vv), maxlength: 7 });
@@ -113,3 +118,29 @@ function addRecent(c) {
 }
 
 export const iconBtn = (name, title, onclick, cls = '') => h('button', { class: 'ibtn ' + cls, title, onclick }, ico(name, 20));
+
+// ---------- Быстрые подсказки к кнопкам ----------
+(function fastTips() {
+  let tip = null, timer = 0, cur = null, hideT = 0;
+  const ensure = () => { if (!tip) { tip = document.createElement('div'); tip.className = 'ftip'; document.body.append(tip); } return tip; };
+  const textOf = (el) => { if (el.hasAttribute('title')) { const t = el.getAttribute('title'); if (t) el.dataset.tip = t; el.removeAttribute('title'); } return el.dataset.tip || ''; };
+  const show = (el) => {
+    const t = textOf(el); if (!t || !el.isConnected) return; const d = ensure(); d.textContent = t; d.classList.add('on');
+    const r = el.getBoundingClientRect(); const w = d.offsetWidth, hh = d.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2, y = r.bottom + 6; if (y + hh > innerHeight - 4) y = r.top - hh - 6;
+    d.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px'; d.style.top = Math.max(4, y) + 'px';
+  };
+  const hide = () => { clearTimeout(timer); cur = null; if (tip) tip.classList.remove('on'); };
+  const target = (e) => e.target && e.target.closest && e.target.closest('[title],[data-tip]');
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return; const el = target(e); if (el === cur) return; hide(); if (!el) return;
+    textOf(el); cur = el; timer = setTimeout(() => show(el), 120);
+  }, true);
+  document.addEventListener('pointerout', (e) => { if (e.pointerType !== 'mouse') return; const el = target(e); if (el && el === cur && !el.contains(e.relatedTarget)) hide(); }, true);
+  document.addEventListener('pointerdown', (e) => {
+    hide(); if (e.pointerType === 'mouse') return; const el = target(e); if (!el) return; textOf(el);
+    cur = el; timer = setTimeout(() => { show(el); clearTimeout(hideT); hideT = setTimeout(hide, 1600); }, 450);
+  }, true);
+  document.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') clearTimeout(timer); }, true);
+  document.addEventListener('scroll', hide, true); document.addEventListener('keydown', hide, true);
+})();

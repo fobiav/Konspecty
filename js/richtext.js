@@ -23,7 +23,7 @@ export const LIST_MARKERS = [
 // ---------- Санитайзер ----------
 const ALLOWED = new Set(['P', 'DIV', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'UL', 'OL', 'LI', 'A', 'H1', 'H2', 'H3', 'H4', 'SUB', 'SUP']);
 const STYLE_OK = new Set(['color', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-align', 'line-height', 'letter-spacing', '--uc', '--hc', 'text-decoration', 'text-decoration-line']);
-const ATTR_OK = new Set(['class', 'style', 'href', 'data-h', 'data-mk', 'data-done', 'data-nb', 'data-pg', 'data-ext', 'target', 'start']);
+const ATTR_OK = new Set(['class', 'style', 'href', 'data-h', 'data-mk', 'data-done', 'data-nb', 'data-pg', 'data-ext', 'data-bid', 'data-cont', 'target', 'start']);
 
 export function sanitizeHTML(html) {
   const t = document.createElement('template');

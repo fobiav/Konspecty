@@ -1,7 +1,7 @@
 // Сервис-воркер: оболочка приложения работает без интернета
-const VER = 'kf-v2';
+const VER = 'kf-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './css/app.css', './icons/icon-192.png', './icons/icon-512.png', ...['stain1','stain2','stain3','stain4','stain5','stain6','paper'].map((n) => `./img/${n}.webp`),
-  ...['main', 'util', 'db', 'icons', 'themes', 'fonts', 'paper', 'covers', 'model', 'richtext', 'decor', 'objects', 'ink', 'pageview', 'editor', 'editor-input', 'editor-select', 'editor-text', 'editor-ui', 'editor-extra', 'ui', 'dialogs', 'shelf', 'print', 'backup', 'fontmaker', 'ttf', 'bgfx'].map((n) => `./js/${n}.js`)];
+  ...['main', 'util', 'db', 'icons', 'themes', 'fonts', 'paper', 'covers', 'model', 'richtext', 'decor', 'objects', 'ink', 'pageview', 'editor', 'editor-input', 'editor-select', 'editor-text', 'editor-ui', 'editor-extra', 'ui', 'dialogs', 'shelf', 'print', 'backup', 'fontmaker', 'ttf', 'bgfx', 'flow'].map((n) => `./js/${n}.js`)];
 const EXT = /^(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)$/;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VER).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VER && k !== 'kf-ext').map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

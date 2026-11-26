@@ -1,7 +1,7 @@
 // Диалоги: параметры тетради, настройки, корзина, поиск, ссылки
 import { h, openDialog, confirmDialog, promptDialog, toast, pickFile, downscaleImage, clone, PAGE_SIZES, escapeHtml } from './util.js';
-import { BG_TYPES, TEXTURES, PAPER_COLORS, defaultBg, paperStyle } from './paper.js';
-import { COVER_STYLES, BINDINGS, renderCover, defaultCover } from './covers.js';
+import { BG_TYPES, TEXTURES, PAPER_COLORS, defaultBg, paperStyle, normTexture } from './paper.js';
+import { COVER_STYLES, BINDINGS, FLOWER_SIZES, renderCover, defaultCover, normCover } from './covers.js';
 import { THEMES, applyTheme, themeById, svgDataURI } from './themes.js';
 import { FONTS } from './fonts.js';
 import { colorButton, seg, slider } from './ui.js';
@@ -41,23 +41,25 @@ export function notebookForm(nb, { isNew = false } = {}) {
   bgBox.append(row('Цвет бумаги', h('div', {}, colors, colorButton(st.bg.color, (c) => { st.bg.color = c; refresh(); }))));
   bgBox.append(row('Цвет линий', colorButton(st.bg.line, (c) => { st.bg.line = c; refresh(); })));
   bgBox.append(slider({ label: 'Размер клетки / шаг', min: 12, max: 60, value: st.bg.size, onInput: (v) => { st.bg.size = v; refresh(); } }));
-  const tex = h('select', { class: 'inp' }, TEXTURES.map((t) => h('option', { value: t.id, selected: st.bg.texture === t.id }, t.name))); tex.onchange = () => { st.bg.texture = tex.value; refresh(); };
+  const tex = h('select', { class: 'inp' }, TEXTURES.map((t) => h('option', { value: t.id, selected: normTexture(st.bg.texture) === t.id }, t.name))); tex.onchange = () => { st.bg.texture = tex.value; refresh(); };
   bgBox.append(row('Текстура', tex));
   const chk = (label, key) => { const c = h('input', { type: 'checkbox', checked: !!st.bg[key] }); c.onchange = () => { st.bg[key] = c.checked; refresh(); }; return h('label', { class: 'chk' }, c, label); };
   if (isNew || nb.kind === 'pages') bgBox.append(h('div', { class: 'row' }, chk('Рваный край', 'torn'), chk('Перфорация', 'holes')));
   root.append(bgBox);
   // ---- обложка ----
-  const cv = st.cover;
+  const cv = normCover(st.cover);
   const cvBox = h('div', { class: 'fsec' }, h('div', { class: 'fsec-t' }, 'Обложка'));
-  const styleSel = seg(COVER_STYLES.filter((s) => s.id !== 'image'), cv.style, (v) => { cv.style = v; refresh(); });
-  cvBox.append(row('Стиль', styleSel));
+  const flRow = row('Цветы', seg(FLOWER_SIZES, cv.flowers || 'small', (v) => { cv.flowers = v; refresh(); }));
+  const styleSel = seg(COVER_STYLES.filter((s) => s.id !== 'image'), cv.style, (v) => { cv.style = v; flRow.style.display = v === 'floral' ? '' : 'none'; refresh(); });
+  flRow.style.display = cv.style === 'floral' ? '' : 'none';
+  cvBox.append(row('Стиль', styleSel), flRow);
   cvBox.append(row('Цвет', colorButton(cv.color, (c) => { cv.color = c; refresh(); })), row('Второй цвет', colorButton(cv.color2 || cv.color, (c) => { cv.color2 = c; refresh(); })));
   cvBox.append(row('Переплёт', seg(BINDINGS, cv.binding, (v) => { cv.binding = v; refresh(); })));
   const fsel = h('select', { class: 'inp' }, FONTS.filter((f) => ['hand', 'script'].includes(f.cat)).map((f) => h('option', { value: f.name, selected: cv.font === f.name }, f.name))); fsel.onchange = () => { cv.font = fsel.value; refresh(); };
   const lab = h('input', { class: 'inp', value: cv.label || '', placeholder: 'Подпись на обложке (если пусто — название)' }); lab.oninput = () => { cv.label = lab.value; refresh(); };
   cvBox.append(row('Шрифт', fsel), row('Подпись', lab));
   cvBox.append(h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: async () => { const [f] = await pickFile('image/*'); if (!f) return; const b = await downscaleImage(f, 900); cv.image = await assets.put(b.blob); cv.style = 'image'; refresh(); } }, 'Своя картинка'),
-    h('button', { class: 'btn small', onclick: () => { st.cover = Object.assign(cv, defaultCover(Math.random())); refresh(); } }, '🎲 Случайная')));
+    h('button', { class: 'btn small', onclick: () => { st.cover = Object.assign(cv, defaultCover(Math.random())); flRow.style.display = cv.style === 'floral' ? '' : 'none'; refresh(); } }, '🎲 Случайная')));
   root.append(cvBox);
   // ---- теги ----
   const tags = h('input', { class: 'inp', value: st.tags.join(', '), placeholder: 'теги через запятую' }); tags.oninput = () => { st.tags = tags.value.split(',').map((t) => t.trim()).filter(Boolean); };

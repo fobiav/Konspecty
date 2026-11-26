@@ -1,0 +1,309 @@
+// Основной текст листа («как в Word»): печатается прямо на листе, сам переходит на следующие страницы.
+// Рукописные штрихи поверх основного текста привязаны к его абзацам и двигаются вместе с ними.
+import { Editor } from './editor.js';
+import { h, uid, toast } from './util.js';
+import { newObj, renderObj, alignSnapBlocks, strokeBBox, invalidate } from './objects.js';
+import { moveStroke } from './ink.js';
+import { ruleGrid } from './paper.js';
+import * as R from './richtext.js';
+import * as M from './model.js';
+
+const P = Editor.prototype;
+const CARET = ''; // временная метка положения курсора
+const LEAF = 'p,div,li,h1,h2,h3,h4';
+const leafBlocks = (inn) => [...inn.querySelectorAll(LEAF)].filter((b) => !b.querySelector(LEAF));
+
+export const flowOf = (page) => page && page.objects.find((o) => o.flow);
+
+// Поля листа
+P.flowGeom = function () {
+  const nb = this.nb, spiral = nb.cover && nb.cover.binding && nb.cover.binding !== 'none';
+  const l = spiral ? 60 : 44, r = 40, t = 44, b = 44;
+  return { x: l, y: t, w: this.pageW - l - r, bottom: this.pageH - b };
+};
+
+function flowProto(ed, base = null) {
+  const g = ed.flowGeom(); const to = ed.toolOpts('text');
+  const o = newObj('text', { x: g.x, y: g.y, w: g.w, size: to.size || 20, color: to.color || '#2f2a3d', snap: !!ruleGrid(ed.nb.bg), flow: true });
+  if (to.font) o.font = to.font;
+  if (base) ['font', 'size', 'color', 'align', 'lh', 'ls', 'snap', 'lively'].forEach((k) => { if (base[k] !== undefined) o[k] = base[k]; });
+  o.x = g.x; o.w = g.w; o.y = base ? base.y : g.y; o.html = '<p><br></p>'; o.id = uid();
+  return o;
+}
+
+// создать основной текст на странице (если его нет)
+P.ensureFlow = function (pageId) {
+  const page = this.pages.get(pageId); if (!page) return null;
+  let f = flowOf(page); if (f) return f;
+  let base = null;
+  const idx = this.nb.pageOrder.indexOf(pageId);
+  for (let i = idx - 1; i >= 0 && !base; i--) { const p = this.pages.get(this.nb.pageOrder[i]); base = flowOf(p); }
+  f = flowProto(this, base);
+  const at = page.objects.filter((o) => o.type === 'sheet').length;
+  this.tx(pageId, [], () => { page.objects.splice(at, 0, f); return [f.id]; });
+  return f;
+};
+
+// Включить инструмент: курсор встаёт в левый верхний угол листа
+P.startFlowTool = function (pageId = null) {
+  if (this.nb.kind !== 'pages') { toast('Печать прямо на листе доступна в обычных тетрадях'); return; }
+  pageId = pageId || this.nb.pageOrder[this.cur];
+  if (!this.views.get(pageId)) pageId = this.layout[0] && this.layout[0].id;
+  const f = this.ensureFlow(pageId); if (!f) return;
+  requestAnimationFrame(() => {
+    if (f.snap) this.snapText(pageId, [f.id]);
+    this.startEdit(f, pageId, null);
+    const ed = this.editing; if (!ed) return;
+    ed.keepEmpty = true;
+    const r = document.createRange(); r.selectNodeContents(ed.inn); r.collapse(true);
+    const first = ed.inn.querySelector(LEAF); if (first) { r.setStart(first, 0); r.collapse(true); }
+    R.setRange(r);
+  });
+};
+
+// касание листа инструментом «Печать на листе»
+P.flowTap = function (pageId, e) {
+  if (this.nb.kind !== 'pages') return;
+  const existing = flowOf(this.pages.get(pageId));
+  const f = this.ensureFlow(pageId); if (!f) return;
+  requestAnimationFrame(() => {
+    if (f.snap && !existing) this.snapText(pageId, [f.id]);
+    this.startEdit(f, pageId, existing ? { x: e.clientX, y: e.clientY } : null);
+    if (this.editing) this.editing.keepEmpty = true;
+  });
+};
+
+// ---------- метки абзацев (для привязки рукописного) ----------
+export function tagBlocks(inn) {
+  const seen = new Set();
+  leafBlocks(inn).forEach((b) => { let id = b.getAttribute('data-bid'); if (!id || seen.has(id)) { id = uid().slice(-8); b.setAttribute('data-bid', id); } seen.add(id); });
+}
+function blockTops(el) {
+  const m = new Map(); const inn = el.querySelector('.tx-in'); if (!inn) return m;
+  leafBlocks(inn).forEach((b) => { const id = b.getAttribute('data-bid'); if (!id) return; let off = 0, n = b; while (n && n !== el) { off += n.offsetTop; n = n.offsetParent; } m.set(id, { top: off, h: b.offsetHeight }); });
+  return m;
+}
+
+// привязать штрихи к абзацам под ними (или отвязать, если они вне текста)
+P.anchorStrokes = function (pageId, ids) {
+  const page = this.pages.get(pageId); const f = flowOf(page); const v = this.views.get(pageId);
+  if (!page || !v) return;
+  const strokes = ids.map((id) => page.objects.find((o) => o.id === id)).filter((o) => o && o.type === 'stroke');
+  if (!strokes.length) return;
+  if (!f) { strokes.forEach((s) => delete s.anchor); return; }
+  const el = v.els.get(f.id); if (!el) return;
+  const inn = el.querySelector('.tx-in'); if (inn && inn.dataset.editing !== '1') { /* метки уже в html */ }
+  const tops = blockTops(el);
+  strokes.forEach((s) => {
+    const bb = strokeBBox(s); const cy = bb.y + bb.h / 2, cx = bb.x + bb.w / 2;
+    delete s.anchor;
+    if (cx < f.x - 30 || cx > f.x + f.w + 30) return;
+    for (const [bid, t] of tops) { const y0 = f.y + t.top; if (cy >= y0 && cy < y0 + Math.max(t.h, 1)) { s.anchor = { bid, dy: Math.round((bb.y - y0) * 100) / 100 }; break; } }
+  });
+};
+
+// подвинуть привязанные штрихи за своими абзацами (на видимой странице)
+P.followAnchors = function (pageId, { save = true } = {}) {
+  const page = this.pages.get(pageId); const f = flowOf(page); const v = this.views.get(pageId);
+  if (!page || !f || !v) return;
+  const anchored = page.objects.filter((o) => o.type === 'stroke' && o.anchor); if (!anchored.length) return;
+  const el = v.els.get(f.id); if (!el) return;
+  const tops = blockTops(el); let moved = false;
+  anchored.forEach((s) => {
+    const t = tops.get(s.anchor.bid); if (!t) return;
+    const bb = strokeBBox(s); const d = f.y + t.top + s.anchor.dy - bb.y;
+    if (Math.abs(d) > 0.4) { moveStroke(s, 0, d); invalidate(s); v.update(s); moved = true; }
+  });
+  if (moved && save) M.savePage(page);
+};
+
+// ---------- измерение вне холста ----------
+P.flowMeasure = function (proto, html) {
+  if (!this._fm) { this._fm = h('div', { class: 'flow-measure' }); }
+  if (!this._fm.isConnected) document.body.append(this._fm);
+  const page = this.pages.get(this.nb.pageOrder[this.cur]) || [...this.pages.values()][0];
+  const el = renderObj({ ...proto, id: 'flowmeasure', x: 0, y: 0, lively: false, html: '<p><br></p>' }, this.objCtx(page));
+  this._fm.replaceChildren(el);
+  const inn = el.querySelector('.tx-in'); inn.innerHTML = html || '';
+  return { el, inn };
+};
+
+function mergeConts(inn) {
+  [...inn.children].forEach((c) => {
+    if (!c.hasAttribute('data-cont')) return;
+    const prev = c.previousElementSibling;
+    if (prev && prev.tagName === c.tagName && prev.getAttribute('data-h') === c.getAttribute('data-h')) { while (c.firstChild) prev.append(c.firstChild); c.remove(); prev.normalize(); }
+    else c.removeAttribute('data-cont');
+  });
+}
+
+// найти первый символ, строка которого не помещается выше limit (координаты экрана)
+function splitPoint(block, limit) {
+  const cs = getComputedStyle(block); const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.35 || 24;
+  const top = block.getBoundingClientRect().top;
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT); let n; let firstSeen = false;
+  const r = document.createRange();
+  while ((n = w.nextNode())) {
+    const s = n.data;
+    for (let i = 0; i < s.length; i++) {
+      if (/\s/.test(s[i])) continue;
+      r.setStart(n, i); r.setEnd(n, i + 1); const rc = r.getClientRects()[0]; if (!rc) continue;
+      const line = Math.floor(((rc.top + rc.bottom) / 2 - top) / lh);
+      if (top + (line + 1) * lh > limit + 0.5) return firstSeen ? { node: n, offset: i } : null;
+      firstSeen = true;
+    }
+  }
+  return null;
+}
+
+// заполнить одну страницу: вернуть [html страницы, остаток]
+function fillPage(inn, el, cap) {
+  const elTop = el.getBoundingClientRect().top; const limit = elTop + cap;
+  const kids = [...inn.children];
+  let cut = kids.length; // индекс первого блока, который уходит на следующую страницу
+  for (let k = 0; k < kids.length; k++) {
+    const c = kids[k]; if (c.getBoundingClientRect().bottom <= limit + 0.5) continue;
+    if (c.tagName === 'UL' || c.tagName === 'OL') {
+      const lis = [...c.children]; const j = lis.findIndex((li) => li.getBoundingClientRect().bottom > limit + 0.5);
+      if (j > 0) { const nl = c.cloneNode(false); nl.setAttribute('data-cont', '1'); lis.slice(j).forEach((li) => nl.append(li)); c.after(nl); cut = k + 1; }
+      else cut = k === 0 ? 1 : k;
+    } else {
+      const sp = c.getBoundingClientRect().top < limit ? splitPoint(c, limit) : null;
+      if (sp) {
+        const rg = document.createRange(); rg.setStart(sp.node, sp.offset); rg.setEnd(c, c.childNodes.length);
+        const frag = rg.extractContents(); const nb = c.cloneNode(false); nb.removeAttribute('data-bid'); nb.setAttribute('data-cont', '1'); nb.append(frag); c.after(nb);
+        cut = k + 1;
+      } else cut = k === 0 ? 1 : k;
+    }
+    break;
+  }
+  const all = [...inn.children];
+  return [all.slice(0, cut).map((x) => x.outerHTML).join(''), all.slice(cut).map((x) => x.outerHTML).join('')];
+}
+
+// Перераспределить основной текст начиная со страницы pageId по следующим страницам
+P.flowReflow = function (pageId) {
+  const prev = this._reflowP || Promise.resolve();
+  this._reflowP = prev.then(() => this._flowReflow(pageId)).catch((e) => console.error(e));
+  return this._reflowP;
+};
+const hasBlocks = (html) => { const t = document.createElement('div'); t.innerHTML = html || ''; return t.children.length > 0 || !!t.textContent.trim(); };
+P._flowReflow = async function (pageId) {
+  {
+    const nb = this.nb; let idx = nb.pageOrder.indexOf(pageId); if (idx < 0) return;
+    const chain = [];
+    for (let j = idx; j < nb.pageOrder.length; j++) { const p = this.pages.get(nb.pageOrder[j]) || await M.getPage(nb.pageOrder[j]); if (!p || !flowOf(p)) break; chain.push(p); }
+    if (!chain.length) return;
+    const proto = flowOf(chain[0]);
+    const g = this.flowGeom(); const cap = g.bottom - proto.y;
+    // склеить весь текст цепочки
+    const all = document.createElement('div');
+    chain.forEach((p) => { const t = document.createElement('div'); t.innerHTML = R.sanitizeHTML(flowOf(p).html || ''); while (t.firstChild) all.append(t.firstChild); });
+    mergeConts(all);
+    const anchored = [];
+    chain.forEach((p) => p.objects.forEach((o) => { if (o.type === 'stroke' && o.anchor) anchored.push({ p, o }); }));
+    // разложить по страницам
+    const parts = []; let rest = all.innerHTML; let guard = 0;
+    do {
+      const { el, inn } = this.flowMeasure(proto, rest);
+      const [a, b] = fillPage(inn, el, cap); parts.push(a); rest = b;
+    } while (hasBlocks(rest) && ++guard < 400);
+    while (parts.length > 1 && !parts[parts.length - 1]) parts.pop();
+    // страницы для частей
+    let orderChanged = false; const pagesOut = [];
+    for (let t = 0; t < parts.length; t++) {
+      let p = chain[t];
+      if (!p) {
+        const at = idx + t; const nextId = nb.pageOrder[at]; let cand = nextId ? (this.pages.get(nextId) || await M.getPage(nextId)) : null;
+        if (!cand || cand.objects.length) { cand = await M.addPage(nb, at); cand.autoFlow = true; orderChanged = true; }
+        const f = flowProto(this, proto); f.y = proto.y; cand.objects.splice(cand.objects.filter((o) => o.type === 'sheet').length, 0, f);
+        p = cand;
+      }
+      pagesOut.push(p);
+    }
+    parts.forEach((html, t) => { const f = flowOf(pagesOut[t]); f.html = html || '<p><br></p>'; f.y = proto.y; ['font', 'size', 'color', 'align', 'lh', 'ls', 'snap', 'lively', 'x', 'w'].forEach((k) => { if (proto[k] !== undefined) f[k] = proto[k]; }); invalidate(f); });
+    // лишние страницы цепочки
+    for (let t = parts.length; t < chain.length; t++) {
+      const p = chain[t]; p.objects = p.objects.filter((o) => !o.flow);
+      if (p.autoFlow && !p.objects.some((o) => !(o.type === 'stroke' && o.anchor))) { await M.trashPage(nb, p.id); this.pages.delete(p.id); orderChanged = true; }
+      else M.savePage(p);
+    }
+    // рукописное — за своими абзацами (в том числе на другую страницу)
+    if (anchored.length) {
+      const where = new Map();
+      parts.forEach((html, t) => { const { el } = this.flowMeasure(proto, html); blockTops(el).forEach((v, k) => where.set(k, { t, top: v.top })); });
+      anchored.forEach(({ p, o }) => {
+        const w = where.get(o.anchor.bid); if (!w) return;
+        const dest = pagesOut[w.t]; const bb = strokeBBox(o); const d = proto.y + w.top + o.anchor.dy - bb.y;
+        if (Math.abs(d) > 0.4) moveStroke(o, 0, d);
+        if (dest !== p && p.objects.includes(o)) { p.objects = p.objects.filter((x) => x !== o); dest.objects.push(o); }
+      });
+    }
+    if (this._fm) this._fm.replaceChildren();
+    pagesOut.forEach((p) => { this.pages.set(p.id, p); M.savePage(p); });
+    chain.forEach((p) => { if (nb.pageOrder.includes(p.id)) M.savePage(p); });
+    if (orderChanged) { await M.saveNotebook(nb); await this.pageOrderChanged(); }
+    else [...pagesOut, ...chain].forEach((p) => { const v = this.views.get(p.id); if (v) { v.page = p; v.build(); } });
+    this.refreshNav && this.refreshNav();
+  }
+};
+
+// Во время набора: если текст не помещается на лист — переносим хвост на следующую страницу
+P.flowCheckSoon = function () {
+  clearTimeout(this._flowT);
+  this._flowT = setTimeout(() => this.flowCheck(), 450);
+};
+P.flowCheck = async function () {
+  const ed = this.editing; if (!ed || !ed.o.flow || ed.composing) { if (ed && ed.composing) this.flowCheckSoon(); return; }
+  const g = this.flowGeom();
+  if (ed.o.y + ed.el.offsetHeight <= g.bottom + 2) return;
+  const pageId = ed.pageId;
+  // метка курсора
+  const r = R.getRange(ed.inn);
+  if (r) { const c = r.cloneRange(); c.collapse(false); c.insertNode(document.createTextNode(CARET)); }
+  this.holdEdit(); this._noAutoReflow = true; this.stopEdit(); this._noAutoReflow = false;
+  await this.flowReflow(pageId);
+  // найти страницу с курсором и продолжить там
+  const nb = this.nb; let target = null;
+  for (const id of nb.pageOrder) { const p = this.pages.get(id); const f = flowOf(p); if (f && f.html.includes(CARET)) { target = { id, f }; break; } }
+  if (!target) return;
+  const i = nb.pageOrder.indexOf(target.id);
+  if (!this.views.get(target.id)) await this.goTo(i, { fit: false });
+  const f = flowOf(this.pages.get(target.id));
+  this.startEdit(f, target.id, null);
+  const e2 = this.editing; if (!e2) return;
+  e2.keepEmpty = true;
+  const w = document.createTreeWalker(e2.inn, NodeFilter.SHOW_TEXT); let n;
+  while ((n = w.nextNode())) { const k = n.data.indexOf(CARET); if (k >= 0) { n.deleteData(k, 1); const rr = document.createRange(); rr.setStart(n, k); rr.collapse(true); R.setRange(rr); break; } }
+  f.html = f.html.split(CARET).join(''); e2.orig = e2.inn.innerHTML;
+  if (this.views.get(target.id)) this.scrollCaretIntoView && this.scrollCaretIntoView();
+};
+
+// подключить к редактору
+const _measure = P.measureEditing;
+P.measureEditing = function () {
+  _measure.call(this);
+  const ed = this.editing; if (!ed || !ed.o.flow) return;
+  tagBlocks(ed.inn);
+  this.followAnchors(ed.pageId, { save: false });
+  this.flowCheckSoon();
+};
+const _start = P.startEdit;
+P.startEdit = function (o, pageId, point) {
+  _start.call(this, o, pageId, point);
+  const ed = this.editing; if (!ed || !o.flow) return;
+  tagBlocks(ed.inn); ed.keepEmpty = true;
+  ed.inn.addEventListener('compositionstart', () => { ed.composing = true; });
+  ed.inn.addEventListener('compositionend', () => { ed.composing = false; this.flowCheckSoon(); });
+};
+const _stop = P.stopEdit;
+P.stopEdit = function () {
+  const ed = this.editing;
+  if (ed && ed.o.flow) tagBlocks(ed.inn);
+  _stop.call(this);
+  if (ed && ed.o.flow) {
+    clearTimeout(this._flowT);
+    const page = this.pages.get(ed.pageId);
+    if (page && flowOf(page)) { this.followAnchors(ed.pageId); if (!this._noAutoReflow) this.flowReflow(ed.pageId); }
+  }
+};

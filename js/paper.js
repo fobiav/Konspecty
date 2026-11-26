@@ -12,13 +12,10 @@ export const BG_TYPES = [
 
 export const TEXTURES = [
   { id: 'none', name: 'Без текстуры' },
-  { id: 'paper', name: 'Бумага' },
-  { id: 'kraft', name: 'Крафт' },
-  { id: 'canvas', name: 'Холст' },
+  { id: 'glossy', name: 'Глянцевая' },
   { id: 'watercolor', name: 'Акварельная бумага' },
-  { id: 'parchment', name: 'Пергамент' },
-  { id: 'linen', name: 'Лён' },
 ];
+export const normTexture = (t) => (TEXTURES.some((x) => x.id === t) ? t : 'none');
 
 export const PAPER_COLORS = ['#ffffff', '#fffdf7', '#fff8e8', '#fdf0f3', '#f4eefb', '#eaf3fb', '#eef6e6', '#fdeede', '#f1ebe2', '#2b2740'];
 
@@ -61,22 +58,29 @@ export function paperStyle(bg = defaultBg(), scale = 1) {
   const { type, color = '#fffdf7', line = '#cfc8dc', size = 24, texture } = bg;
   const imgs = [], sizes = [], blends = [];
   const s = Math.max(8, +size || 24) * scale;
+  // линии рисуем векторной плиткой — при любом масштабе они остаются ровными и одинаковыми
+  const tile = (w, hh, body) => `url("${svgDataURI(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}">${body}</svg>`)}")`;
+  const base = Math.max(8, +size || 24);
   if (type === 'grid') {
-    imgs.push(`linear-gradient(${line} 1px, transparent 1px)`, `linear-gradient(90deg, ${line} 1px, transparent 1px)`);
-    sizes.push(`${s}px ${s}px`, `${s}px ${s}px`); blends.push('normal', 'normal');
+    imgs.push(tile(base, base, `<path d="M0 0.5H${base}M0.5 0V${base}" stroke="${line}" stroke-width="1" fill="none" shape-rendering="geometricPrecision"/>`));
+    sizes.push(`${s}px ${s}px`); blends.push('normal');
   } else if (type === 'dots') {
     imgs.push(`radial-gradient(circle at 50% 50%, ${line} 1.5px, transparent 1.9px)`);
     sizes.push(`${s}px ${s}px`); blends.push('normal');
-  } else if (type === 'narrow') {
-    const n = Math.max(14, Math.round(s * 0.9));
-    imgs.push(`repeating-linear-gradient(to bottom, transparent 0 ${n - 1}px, ${line} ${n - 1}px ${n}px)`);
-    sizes.push('auto'); blends.push('normal');
-  } else if (type === 'wide') {
-    const n = Math.max(24, Math.round(s * 1.45));
-    imgs.push(`repeating-linear-gradient(to bottom, transparent 0 ${n - 1}px, ${line} ${n - 1}px ${n}px)`);
-    sizes.push('auto'); blends.push('normal');
+  } else if (type === 'narrow' || type === 'wide') {
+    const n = type === 'narrow' ? Math.max(14, Math.round(base * 0.9)) : Math.max(24, Math.round(base * 1.45));
+    imgs.push(tile(20, n, `<path d="M0 ${n - 0.5}H20" stroke="${line}" stroke-width="1" fill="none"/>`));
+    sizes.push(`${20 * scale}px ${n * scale}px`); blends.push('normal');
   }
-  const t = textureURL(texture);
+  const tex = normTexture(texture);
+  if (tex === 'glossy') {
+    // мягкие блики глянцевой бумаги: под линиями, на весь лист
+    imgs.push('linear-gradient(115deg, transparent 18%, rgba(255,255,255,.95) 30%, rgba(255,255,255,.75) 33%, transparent 44%)',
+      'linear-gradient(115deg, transparent 50%, rgba(255,255,255,.65) 55%, transparent 61%)',
+      `linear-gradient(115deg, ${mix(color, '#d6cbe8', 0.45)} 0%, ${mix(color, '#ffffff', 0.7)} 30%, ${mix(color, '#e6ddf2', 0.3)} 62%, ${mix(color, '#d6cbe8', 0.45)} 100%)`);
+    sizes.push('100% 100%', '100% 100%', '100% 100%'); blends.push('normal', 'normal', 'normal');
+  }
+  const t = tex === 'glossy' ? null : textureURL(tex);
   if (t) { imgs.push(t); sizes.push(`${Math.round(400 * scale)}px ${Math.round(400 * scale)}px`); blends.push('multiply'); }
   return {
     backgroundColor: color,

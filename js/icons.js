@@ -12,6 +12,7 @@ export const I = {
   marker: "<path d='M5 15l8-8 5 5-8 8H5z'/><path d='M13 7l1-3 5 5-3 1'/>",
   brush: "<path d='M20 4c-6 1-10 5-11 9l3 3c4-1 8-5 8-12z'/><path d='M9 13c-3 0-4 3-4 5-1 1-1 2-2 2 3 1 8 0 8-4'/>",
   eraser: "<path d='M4 15l9-10 7 7-6 6H8z'/><path d='M9 10l6 6M10 20h10'/>",
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 11h6M9 14.5h6M9 18h3"/><path d="M15.5 16.5v4" stroke-width="2.2"/>',
   text: "<path d='M5 7V4h14v3M12 4v16M9 20h6'/>",
   ctext: "<path d='M5 7V4h14v3M12 4v9'/><path d='M5 19c2-4 4 1 6-1.5s3.5 0 5-1 2 0 3-.5'/>",
   shape: "<rect x='3.5' y='3.5' width='9' height='9' rx='1.5'/><circle cx='15.5' cy='15.5' r='5'/>",

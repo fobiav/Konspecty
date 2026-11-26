@@ -2,7 +2,7 @@
 import { Editor } from './editor.js';
 import * as R from './richtext.js';
 import { clone } from './util.js';
-import { newObj } from './objects.js';
+import { newObj, alignSnapBlocks } from './objects.js';
 import * as M from './model.js';
 import { ruleGrid } from './paper.js';
 
@@ -44,6 +44,8 @@ P.startEdit = function (o, pageId, point) {
   });
   inn.addEventListener('click', this.editing.onClick = (e) => {
     const a = e.target.closest('a'); if (a && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.app.openLink && this.app.openLink(a); }
+    const li = e.target.closest('ul[data-mk=chk] > li');
+    if (li && e.clientX < li.getBoundingClientRect().left + 2) { e.preventDefault(); if (li.dataset.done) li.removeAttribute('data-done'); else li.setAttribute('data-done', '1'); this.editing.onInput(); }
   });
   this.updateCtxBar && this.updateCtxBar();
 };
@@ -57,6 +59,7 @@ P.measureEditing = function () {
   const { o, el } = ed;
   if (o.type === 'table') { const tb = el.querySelector('table'); if (tb) { const rows = [...tb.rows]; rows.forEach((tr, r) => { const need = tr.offsetHeight; if (need > o.rowH[r] + 0.5) { o.rowH[r] = need; } }); } }
   else { const bef = o.h; const tmp = { ...o }; import('./objects.js').then(({ measureText }) => { measureText(el, o); if (o.h !== bef) this.renderSelection(); }); }
+  if (o.snap && o.type === 'text') { const rg = ruleGrid(this.nb.bg); if (rg) { alignSnapBlocks(el, rg.step); this.snapText(ed.pageId, [o.id]); } }
   this.renderSelection();
 };
 
@@ -200,12 +203,7 @@ P.snapText = function (pageId, ids, { record = false } = {}) {
   let changed = false;
   todo.forEach((o) => {
     const el = v.els.get(o.id); const inn = el && el.querySelector('.tx-in'); if (!inn) return;
-    const first = inn.firstElementChild || inn;
-    const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:0;height:100px;vertical-align:baseline';
-    first.insertBefore(probe, first.firstChild);
-    let off = 100, n = probe; while (n && n !== el) { off += n.offsetTop; n = n.offsetParent; }
-    probe.remove();
-    if (n !== el) return;
+    const off = alignSnapBlocks(el, rg.step); if (off == null) return;
     const k = Math.round((o.y + off - rg.off) / rg.step);
     const ny = Math.round((rg.off + k * rg.step - off) * 100) / 100;
     if (Math.abs(ny - o.y) > 0.15) { o.y = ny; v.update(o); changed = true; }

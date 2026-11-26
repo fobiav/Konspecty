@@ -120,10 +120,10 @@ function fillText(el, o, ctx) {
   const rg = isText && o.snap && ctx && ctx.ruleGrid ? ctx.ruleGrid() : null;
   tx.classList.toggle('snap', !!rg);
   if (rg) {
-    const lh = (sz) => Math.max(1, Math.round((sz * 1.2) / rg.step)) * rg.step;
-    tx.style.lineHeight = lh(o.size || 20) + 'px';
-    [[1, 1.9], [2, 1.5], [3, 1.25], [4, 1.1]].forEach(([l, em]) => tx.style.setProperty('--lh' + l, Math.max(1, Math.ceil(((o.size || 20) * em * 1.1) / rg.step)) * rg.step + 'px'));
-  }
+    // все строки одинаковой высоты — ровно одна строка листа, независимо от размера шрифта
+    tx.style.lineHeight = rg.step + 'px';
+    [1, 2, 3, 4].forEach((l) => tx.style.setProperty('--lh' + l, rg.step + 'px'));
+  } else { tx.style.lineHeight = ''; [1, 2, 3, 4].forEach((l) => tx.style.removeProperty('--lh' + l)); }
   if (isText && o.fillColor) { tx.style.background = o.fillColor; tx.style.borderRadius = (o.radius || 0) + 'px'; } else { tx.style.background = ''; }
   let inn = tx.querySelector(':scope > .tx-in');
   if (!inn) { inn = h('div', { class: 'tx-in' }); tx.append(inn); }
@@ -134,6 +134,37 @@ function fillText(el, o, ctx) {
   }
   inn.classList.toggle('lively', !!o.lively);
   if (isText) measureText(el, o);
+  if (rg && el.isConnected) alignSnapBlocks(el, rg.step);
+}
+
+// ---- Привязка к строкам листа ----
+const BLOCK_SEL = 'p,div,li,h1,h2,h3,h4';
+function leafBlocks(inn) {
+  const all = [...inn.querySelectorAll(BLOCK_SEL)].filter((b) => !b.querySelector(BLOCK_SEL));
+  return all.length ? all : [inn];
+}
+// положение базовой линии блока относительно элемента объекта
+function baselineIn(block, el) {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline';
+  block.insertBefore(probe, block.firstChild);
+  let off = 0, n = probe; while (n && n !== el) { off += n.offsetTop; n = n.offsetParent; }
+  probe.remove();
+  return off;
+}
+// Выравнивает базовые линии всех абзацев на одну сетку (шаг = строка листа). Возвращает базовую линию первой строки.
+export function alignSnapBlocks(el, step) {
+  const inn = el.querySelector('.tx-in'); if (!inn) return null;
+  const blocks = leafBlocks(inn);
+  blocks.forEach((b) => { if (b !== inn && b.style.top) { b.style.top = ''; b.style.position = ''; } });
+  const bl = blocks.map((b) => baselineIn(b, el));
+  const base = bl[0];
+  blocks.forEach((b, i) => {
+    if (!i || b === inn) return;
+    let d = base - bl[i]; d -= step * Math.round(d / step);
+    if (Math.abs(d) > 0.3) { b.style.position = 'relative'; b.style.top = d.toFixed(2) + 'px'; }
+  });
+  return base;
 }
 
 export function measureText(el, o) {
