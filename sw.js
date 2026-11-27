@@ -1,5 +1,5 @@
 // Сервис-воркер: оболочка приложения работает без интернета
-const VER = 'kf-v3';
+const VER = 'kf-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './css/app.css', './icons/icon-192.png', './icons/icon-512.png', ...['stain1','stain2','stain3','stain4','stain5','stain6','paper'].map((n) => `./img/${n}.webp`),
   ...['main', 'util', 'db', 'icons', 'themes', 'fonts', 'paper', 'covers', 'model', 'richtext', 'decor', 'objects', 'ink', 'pageview', 'editor', 'editor-input', 'editor-select', 'editor-text', 'editor-ui', 'editor-extra', 'ui', 'dialogs', 'shelf', 'print', 'backup', 'fontmaker', 'ttf', 'bgfx', 'flow'].map((n) => `./js/${n}.js`)];
 const EXT = /^(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)$/;

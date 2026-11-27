@@ -394,7 +394,7 @@ P.beginTextTap = function (e, wx, wy) {
 P.endTap = function (op, e, cancelled) {
   if (cancelled || op.moved) return;
   const page = this.pages.get(op.pg.e.id);
-  if (op.doc) { this.flowTap(page.id, e); return; }
+  if (op.doc) { this.flowTap(page.id, e, op.wx - op.pg.e.x, op.wy - op.pg.e.y); return; }
   const hit = this.hitTest(op.wx, op.wy, { onlyText: true });
   if (hit) { this.select([hit.obj.id], hit.pageId); this.setTool('select'); this.startEdit(hit.obj, hit.pageId, { x: e.clientX, y: e.clientY }); return; }
   const to = this.toolOpts('text');

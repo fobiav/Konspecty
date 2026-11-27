@@ -97,7 +97,10 @@ P.onToolClick = function (id, btn) {
   if (id === 'sticker') { this.openStickers(btn); return; }
   if (id === 'image') { this.insertImage(); return; }
   if (id === 'lasso') { this.selMode = 'lasso'; this.setTool('select'); this.refreshUI(); this.toolOptions(btn, 'lasso'); return; }
-  if (id === 'doc') { this.setTool('doc'); this.refreshUI(); this.startFlowTool(); return; }
+  if (id === 'doc') {
+    if (this.tool === 'doc') { this.flowClose(); return; }
+    this.stopEdit && this.stopEdit(); this.setTool('doc'); this.refreshUI(); this.startFlowTool(); return;
+  }
   if (id === 'select') this.selMode = 'marquee';
   if (this.tool === id && id !== 'select') { this.toolOptions(btn, id); return; }
   this.setTool(id);
@@ -389,6 +392,7 @@ P.updateTextbar = function () {
   t.lively.classList.toggle('on', !!o.lively);
   t.color.setValue(o.color);
   t.tableTools.style.display = o.type === 'table' ? '' : 'none';
+  t.flowTools.style.display = o.flow ? '' : 'none';
 };
 P.buildTextbar = function () {
   this._tbBuilt = true; const bar = this.textbar; const t = this._tb = {};
@@ -410,6 +414,9 @@ P.buildTextbar = function () {
   t.lively = mk('hand', 'Живой почерк', (e) => this.livelyPicker(e.currentTarget));
   t.more = mk('more', 'Ещё', (e) => this.textMore(e.currentTarget));
   t.tableTools = mk('table', 'Таблица', (e) => this.tableOptions(e.currentTarget));
+  t.flowDone = mk('check', 'Готово — закончить печать на листе', () => this.flowClose());
+  t.flowDel = mk('trash', 'Удалить текст с этого листа', () => this.flowDelete());
+  t.flowTools = h('span', { class: 'flowtools' }, h('i', { class: 'vsep' }), t.flowDone, t.flowDel);
   const grip = h('div', { class: 'dock-handle tb-grip', title: 'Перетащите панель куда удобно (двойное касание — вернуть наверх)' }, ico('move', 16));
   grip.addEventListener('pointerdown', (e) => {
     e.preventDefault(); grip.setPointerCapture(e.pointerId); this.holdEdit();
@@ -419,7 +426,7 @@ P.buildTextbar = function () {
   });
   grip.addEventListener('dblclick', () => { M.settings.textbarPos = null; M.saveSettings(); this.layoutTextbar(); });
   bar.append(grip);
-  bar.append(t.font, h('div', { class: 'sizebox' }, h('button', { class: 'tiny', onclick: () => step(-2) }, '−'), t.size, h('button', { class: 'tiny', onclick: () => step(2) }, '+')), t.bold, t.italic, t.under, t.strike, t.hl, t.color, h('i', { class: 'vsep' }), t.head, t.alignL, t.alignC, t.alignR, t.alignJ, t.list, t.lively, t.tableTools, t.more);
+  bar.append(t.font, h('div', { class: 'sizebox' }, h('button', { class: 'tiny', onclick: () => step(-2) }, '−'), t.size, h('button', { class: 'tiny', onclick: () => step(2) }, '+')), t.bold, t.italic, t.under, t.strike, t.hl, t.color, h('i', { class: 'vsep' }), t.head, t.alignL, t.alignC, t.alignR, t.alignJ, t.list, t.lively, t.tableTools, t.more, t.flowTools);
 };
 P.alignText = function (a) { if (this.editing) this.fmt(R.setAlign, a); else this.setTextProp({ align: a }); };
 P.fontPicker = function (btn) {

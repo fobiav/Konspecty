@@ -212,22 +212,49 @@ export function setAlign(root, range, a) {
   blocksInRange(root, range).forEach((b) => { b.style.textAlign = a || ''; if (!b.getAttribute('style')) b.removeAttribute('style'); });
 }
 
-export function toggleList(root, ordered, marker) {
+export function toggleList(root, range, ordered, marker) {
   const sel = getSelection();
-  if (!sel.rangeCount) return;
-  const r0 = sel.getRangeAt(0);
-  const inList = (() => { let n = r0.startContainer; while (n && n !== root) { if (n.nodeName === 'UL' || n.nodeName === 'OL') return n; n = n.parentNode; } return null; })();
-  if (inList && ((inList.nodeName === 'OL') === ordered)) {
-    if (marker && !ordered && inList.getAttribute('data-mk') !== marker) { inList.setAttribute('data-mk', marker); return; }
-    document.execCommand(ordered ? 'insertOrderedList' : 'insertUnorderedList');
-    return;
+  const r0 = range || (sel.rangeCount ? sel.getRangeAt(0) : null); if (!r0) return;
+  const keep = [r0.startContainer, r0.startOffset, r0.endContainer, r0.endOffset];
+  const LEAFS = 'p,div,li,h1,h2,h3,h4';
+  // текст прямо в корне — обернуть в абзац
+  if ([...root.childNodes].some((n) => n.nodeType === 3 && n.data.trim() || (n.nodeType === 1 && !n.matches(LEAFS + ',ul,ol')))) {
+    const p = document.createElement('p'); [...root.childNodes].forEach((n) => { if (n.nodeType === 1 && n.matches(LEAFS + ',ul,ol')) return; p.append(n); }); root.prepend(p);
   }
-  document.execCommand(ordered ? 'insertOrderedList' : 'insertUnorderedList');
-  const r = sel.rangeCount ? sel.getRangeAt(0) : null;
-  if (!r) return;
-  const lists = new Set();
-  root.querySelectorAll('ul,ol').forEach((l) => { if (r.intersectsNode(l)) lists.add(l); });
-  lists.forEach((l) => { if (!ordered) l.setAttribute('data-mk', marker || 'dot'); else l.removeAttribute('data-mk'); });
+  let blocks = [...root.querySelectorAll(LEAFS)].filter((b) => !b.querySelector(LEAFS) && r0.intersectsNode(b));
+  if (!blocks.length) { const b = [...root.querySelectorAll(LEAFS)].pop(); if (b) blocks = [b]; else return; }
+  const tag = ordered ? 'OL' : 'UL'; const mk = ordered ? null : (marker || 'dot');
+  const sameKind = (l) => l && l.nodeName === tag && (ordered || (l.getAttribute('data-mk') || 'dot') === mk);
+  const moveKids = (from, to) => { while (from.firstChild) to.append(from.firstChild); };
+  const repl = new Map();
+  if (blocks.every((b) => b.nodeName === 'LI' && sameKind(b.parentElement))) {
+    // повторное нажатие — убрать список
+    blocks.forEach((li) => {
+      const list = li.parentElement; const p = document.createElement('p'); moveKids(li, p);
+      if (li.dataset.bid) p.dataset.bid = li.dataset.bid;
+      const after = list.cloneNode(false); while (li.nextSibling) after.append(li.nextSibling);
+      repl.set(li, p); li.remove(); list.after(p); if (after.childNodes.length) p.after(after); if (!list.children.length) list.remove();
+    });
+  } else {
+    const lists = new Set();
+    blocks.forEach((b) => {
+      if (b.nodeName === 'LI') { lists.add(b.parentElement); return; }
+      const li = document.createElement('li'); moveKids(b, li); if (!li.firstChild) li.append(document.createElement('br'));
+      if (b.dataset.bid) li.dataset.bid = b.dataset.bid; repl.set(b, li);
+      const prev = b.previousElementSibling;
+      if (prev && sameKind(prev) && prev.dataset.newList) prev.append(li);
+      else { const l = document.createElement(tag); if (mk) l.setAttribute('data-mk', mk); l.dataset.newList = '1'; l.append(li); b.before(l); }
+      b.remove();
+    });
+    lists.forEach((l) => {
+      if (!l.isConnected) return;
+      if (l.nodeName !== tag) { const n = document.createElement(tag); [...l.attributes].forEach((a) => n.setAttribute(a.name, a.value)); moveKids(l, n); l.replaceWith(n); l = n; }
+      if (mk) l.setAttribute('data-mk', mk); else l.removeAttribute('data-mk');
+    });
+    root.querySelectorAll('[data-new-list]').forEach((l) => l.removeAttribute('data-new-list'));
+  }
+  keep[0] = repl.get(keep[0]) || keep[0]; keep[2] = repl.get(keep[2]) || keep[2];
+  try { const r = document.createRange(); r.setStart(keep[0], Math.min(keep[1], keep[0].length ?? keep[0].childNodes.length)); r.setEnd(keep[2], Math.min(keep[3], keep[2].length ?? keep[2].childNodes.length)); sel.removeAllRanges(); sel.addRange(r); } catch (e) { /* курсор останется где был */ }
 }
 
 export function clearFormat(root, range) {

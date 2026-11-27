@@ -44,33 +44,74 @@ P.ensureFlow = function (pageId) {
   return f;
 };
 
-// Включить инструмент: курсор встаёт в левый верхний угол листа
-P.startFlowTool = function (pageId = null) {
+// Включить инструмент: дальше пользователь касается листа там, где хочет начать печатать
+P.startFlowTool = function () {
   if (this.nb.kind !== 'pages') { toast('Печать прямо на листе доступна в обычных тетрадях'); return; }
-  pageId = pageId || this.nb.pageOrder[this.cur];
-  if (!this.views.get(pageId)) pageId = this.layout[0] && this.layout[0].id;
-  const f = this.ensureFlow(pageId); if (!f) return;
-  requestAnimationFrame(() => {
-    if (f.snap) this.snapText(pageId, [f.id]);
-    this.startEdit(f, pageId, null);
-    const ed = this.editing; if (!ed) return;
-    ed.keepEmpty = true;
-    const r = document.createRange(); r.selectNodeContents(ed.inn); r.collapse(true);
-    const first = ed.inn.querySelector(LEAF); if (first) { r.setStart(first, 0); r.collapse(true); }
-    R.setRange(r);
-  });
+  toast('Коснитесь листа там, где хотите начать печатать');
 };
 
-// касание листа инструментом «Печать на листе»
-P.flowTap = function (pageId, e) {
+// Закончить: выйти из режима печати на листе
+P.flowClose = function () {
+  this.holdEdit && this.holdEdit();
+  if (this.editing) this.stopEdit();
+  this.setTool('select'); this.refreshUI && this.refreshUI();
+};
+
+// Удалить основной текст с этой страницы (вместе с привязкой рукописного)
+P.flowDelete = async function () {
+  const ed = this.editing; const pageId = ed ? ed.pageId : this.nb.pageOrder[this.cur];
+  const page = this.pages.get(pageId); const f = flowOf(page); if (!f) return;
+  const { confirmDialog } = await import('./util.js');
+  if (!(await confirmDialog('Удалить текст, напечатанный на этом листе? Рукописные пометки останутся.', { ok: 'Удалить', danger: true }))) return;
+  if (this.editing) { this._noAutoReflow = true; this.stopEdit(); this._noAutoReflow = false; }
+  const f2 = flowOf(page); if (!f2) { this.setTool('select'); this.refreshUI && this.refreshUI(); return; }
+  page.objects.forEach((o) => { if (o.anchor) delete o.anchor; });
+  this.deleteObjs(pageId, [f2.id]);
+  this.setTool('select'); this.refreshUI && this.refreshUI();
+};
+
+const lineStep = (ed, f, el) => { const rg = ruleGrid(ed.nb.bg); if (rg) return rg.step; const tx = el && el.querySelector('.tx'); return (tx && parseFloat(getComputedStyle(tx).lineHeight)) || (f.size || 20) * 1.35; };
+
+// касание листа инструментом «Печатать на листе»: начать с любого места
+P.flowTap = function (pageId, e, lx, ly) {
   if (this.nb.kind !== 'pages') return;
-  const existing = flowOf(this.pages.get(pageId));
-  const f = this.ensureFlow(pageId); if (!f) return;
-  requestAnimationFrame(() => {
-    if (f.snap && !existing) this.snapText(pageId, [f.id]);
-    this.startEdit(f, pageId, existing ? { x: e.clientX, y: e.clientY } : null);
-    if (this.editing) this.editing.keepEmpty = true;
-  });
+  const page = this.pages.get(pageId); if (!page) return;
+  const g = this.flowGeom(); const v = this.views.get(pageId);
+  let f = flowOf(page);
+  if (!f) {
+    // новый текст начинается там, куда коснулись
+    let base = null; const idx = this.nb.pageOrder.indexOf(pageId);
+    for (let i = idx - 1; i >= 0 && !base; i--) base = flowOf(this.pages.get(this.nb.pageOrder[i]));
+    f = flowProto(this, base);
+    const st = ruleGrid(this.nb.bg) ? ruleGrid(this.nb.bg).step : (f.size || 20) * 1.35;
+    f.x = Math.max(g.x, Math.min(g.x + g.w - 140, lx - 4)); f.w = g.x + g.w - f.x;
+    f.y = Math.max(g.y - st, Math.min(g.bottom - st, ly - st * 0.8));
+    const at = page.objects.filter((o) => o.type === 'sheet').length;
+    this.tx(pageId, [], () => { page.objects.splice(at, 0, f); return [f.id]; });
+    requestAnimationFrame(() => {
+      if (f.snap) this.snapText(pageId, [f.id]);
+      this.startEdit(f, pageId, null); if (this.editing) this.editing.keepEmpty = true;
+    });
+    return;
+  }
+  const el = v && v.els.get(f.id); const hgt = el ? el.offsetHeight : 0; const st = lineStep(this, f, el);
+  const below = Math.round((ly - (f.y + hgt)) / st + 0.3), above = Math.round((f.y - ly) / st + 0.3);
+  if (below >= 1 || above >= 1) {
+    // касание ниже или выше текста — добавляем пустые строки до этого места
+    this.tx(pageId, [f.id], () => {
+      const pad = '<p><br></p>';
+      if (below >= 1) f.html = (f.html || '') + pad.repeat(below);
+      else { const n = Math.min(above, Math.floor((f.y - g.y + st * 0.5) / st)); if (n > 0) { f.html = pad.repeat(n) + (f.html || ''); f.y -= n * st; } }
+      invalidate(f); return [f.id];
+    });
+    requestAnimationFrame(() => {
+      this.startEdit(f, pageId, null); const ed = this.editing; if (!ed) return; ed.keepEmpty = true;
+      const blocks = leafBlocks(ed.inn); const tgt = below >= 1 ? blocks[blocks.length - 1] : blocks[0];
+      if (tgt) { const r = document.createRange(); r.setStart(tgt, 0); r.collapse(true); R.setRange(r); }
+    });
+    return;
+  }
+  requestAnimationFrame(() => { this.startEdit(f, pageId, { x: e.clientX, y: e.clientY }); if (this.editing) this.editing.keepEmpty = true; });
 };
 
 // ---------- метки абзацев (для привязки рукописного) ----------
@@ -195,7 +236,12 @@ P._flowReflow = async function (pageId) {
     for (let j = idx; j < nb.pageOrder.length; j++) { const p = this.pages.get(nb.pageOrder[j]) || await M.getPage(nb.pageOrder[j]); if (!p || !flowOf(p)) break; chain.push(p); }
     if (!chain.length) return;
     const proto = flowOf(chain[0]);
-    const g = this.flowGeom(); const cap = g.bottom - proto.y;
+    const g = this.flowGeom(); const rg = ruleGrid(nb.bg);
+    // продолжение на следующих страницах — от верхнего поля, на тех же линиях
+    const yRest = rg ? proto.y - rg.step * Math.floor((proto.y - g.y) / rg.step) : g.y;
+    const protoRest = { ...proto, x: g.x, w: g.w, y: yRest };
+    const geomOf = (t) => (t === 0 ? proto : protoRest);
+    const capOf = (t) => g.bottom - geomOf(t).y;
     // склеить весь текст цепочки
     const all = document.createElement('div');
     chain.forEach((p) => { const t = document.createElement('div'); t.innerHTML = R.sanitizeHTML(flowOf(p).html || ''); while (t.firstChild) all.append(t.firstChild); });
@@ -205,8 +251,8 @@ P._flowReflow = async function (pageId) {
     // разложить по страницам
     const parts = []; let rest = all.innerHTML; let guard = 0;
     do {
-      const { el, inn } = this.flowMeasure(proto, rest);
-      const [a, b] = fillPage(inn, el, cap); parts.push(a); rest = b;
+      const t = parts.length; const { el, inn } = this.flowMeasure(geomOf(t), rest);
+      const [a, b] = fillPage(inn, el, capOf(t)); parts.push(a); rest = b;
     } while (hasBlocks(rest) && ++guard < 400);
     while (parts.length > 1 && !parts[parts.length - 1]) parts.pop();
     // страницы для частей
@@ -216,12 +262,12 @@ P._flowReflow = async function (pageId) {
       if (!p) {
         const at = idx + t; const nextId = nb.pageOrder[at]; let cand = nextId ? (this.pages.get(nextId) || await M.getPage(nextId)) : null;
         if (!cand || cand.objects.length) { cand = await M.addPage(nb, at); cand.autoFlow = true; orderChanged = true; }
-        const f = flowProto(this, proto); f.y = proto.y; cand.objects.splice(cand.objects.filter((o) => o.type === 'sheet').length, 0, f);
+        const f = flowProto(this, proto); f.y = yRest; cand.objects.splice(cand.objects.filter((o) => o.type === 'sheet').length, 0, f);
         p = cand;
       }
       pagesOut.push(p);
     }
-    parts.forEach((html, t) => { const f = flowOf(pagesOut[t]); f.html = html || '<p><br></p>'; f.y = proto.y; ['font', 'size', 'color', 'align', 'lh', 'ls', 'snap', 'lively', 'x', 'w'].forEach((k) => { if (proto[k] !== undefined) f[k] = proto[k]; }); invalidate(f); });
+    parts.forEach((html, t) => { const f = flowOf(pagesOut[t]); f.html = html || '<p><br></p>'; const gm = geomOf(t); f.x = gm.x; f.w = gm.w; f.y = gm.y; ['font', 'size', 'color', 'align', 'lh', 'ls', 'snap', 'lively'].forEach((k) => { if (proto[k] !== undefined) f[k] = proto[k]; }); invalidate(f); });
     // лишние страницы цепочки
     for (let t = parts.length; t < chain.length; t++) {
       const p = chain[t]; p.objects = p.objects.filter((o) => !o.flow);
@@ -231,10 +277,10 @@ P._flowReflow = async function (pageId) {
     // рукописное — за своими абзацами (в том числе на другую страницу)
     if (anchored.length) {
       const where = new Map();
-      parts.forEach((html, t) => { const { el } = this.flowMeasure(proto, html); blockTops(el).forEach((v, k) => where.set(k, { t, top: v.top })); });
+      parts.forEach((html, t) => { const { el } = this.flowMeasure(geomOf(t), html); blockTops(el).forEach((v, k) => where.set(k, { t, top: v.top })); });
       anchored.forEach(({ p, o }) => {
         const w = where.get(o.anchor.bid); if (!w) return;
-        const dest = pagesOut[w.t]; const bb = strokeBBox(o); const d = proto.y + w.top + o.anchor.dy - bb.y;
+        const dest = pagesOut[w.t]; const bb = strokeBBox(o); const d = geomOf(w.t).y + w.top + o.anchor.dy - bb.y;
         if (Math.abs(d) > 0.4) moveStroke(o, 0, d);
         if (dest !== p && p.objects.includes(o)) { p.objects = p.objects.filter((x) => x !== o); dest.objects.push(o); }
       });
