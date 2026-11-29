@@ -40,7 +40,7 @@ export function placeEl(el, o) {
   el.style.left = o.x + 'px'; el.style.top = o.y + 'px';
   if (o.type !== 'connector') {
     el.style.width = (o.type === 'table' ? tableWidth(o) : o.w) + 'px';
-    if (o.type === 'text' || o.type === 'table' || o.type === 'checklist') el.style.height = ''; else el.style.height = o.h + 'px';
+    if (o.type === 'text' || o.type === 'table' || o.type === 'checklist' || o.type === 'schedule') el.style.height = ''; else el.style.height = o.h + 'px';
     el.style.transform = o.rot ? `rotate(${o.rot}deg)` : '';
     el.style.transformOrigin = '50% 50%';
   }
@@ -99,6 +99,7 @@ export function fillEl(el, o, ctx = {}) {
     case 'connector': return fillConnector(el, o, ctx);
     case 'sheet': return fillSheet(el, o, ctx);
     case 'checklist': return fillChecklist(el, o, ctx);
+    case 'schedule': return fillSchedule(el, o, ctx);
   }
 }
 
@@ -483,4 +484,28 @@ export function updateStrokeEl(path, o) {
   }
   if (o.tool === 'pencil') path.setAttribute('filter', 'url(#kf-pencil)'); else path.removeAttribute('filter');
   if (o.tool === 'marker') path.style.mixBlendMode = 'multiply'; else path.style.mixBlendMode = '';
+}
+
+// ---------- Живая неделя расписания ----------
+function fillSchedule(el, o) {
+  const ws = o.week === 'current' || !o.week ? PL.weekKey(PL.today()) : o.week;
+  el.style.fontFamily = fontStack(o.font || DEFAULT_TEXT_FONT);
+  el.style.fontSize = (o.size || 17) + 'px';
+  el.style.color = o.color || '#2f2a3d';
+  const t = PL.today();
+  let html = '<div class="psw"><div class="psw-h">🗓 ' + escH(PL.fmtDate(ws) + ' – ' + PL.fmtDate(PL.addDays(ws, 6))) + '</div><div class="psw-g">';
+  for (let i = 0; i < 7; i++) {
+    const d = PL.addDays(ws, i);
+    const evs = PL.eventsOn(d);
+    html += `<div class="psw-d${d === t ? ' today' : ''}"><div class="psw-dn">${PL.WD[i]} <b>${PL.parseDk(d).getDate()}</b></div>`;
+    evs.forEach((e) => {
+      const tg = (e.tags || []).map((id) => PL.get(id)).filter(Boolean).map((x) => `<span class="ev-tag sm" style="--t:${x.color}">${escH(x.name)}</span>`).join('');
+      html += `<div class="psw-e" style="--c:${e.color}"><i>${PL.fmtTime(e.start)}</i><span>${tg}${e.icon ? escH(e.icon) + ' ' : ''}${escH(e.title)}</span></div>`;
+    });
+    PL.tasksOn(d).forEach(({ it }) => { html += `<div class="psw-t${it.done ? ' done' : ''}">☐ ${escH(it.text)}</div>`; });
+    html += '</div>';
+  }
+  el.innerHTML = html + '</div></div>';
+  const fit = () => { const hh = el.offsetHeight; if (hh) o.h = hh; };
+  if (el.isConnected) fit(); else requestAnimationFrame(() => el.isConnected && fit());
 }

@@ -1,6 +1,7 @@
 // Точка входа: приложение «Конспекты»
 import * as PL from './planner.js';
 import { PlannerHost } from './planner-ui.js';
+import './sched-ui.js';
 import { h, toast, openDialog, pickFile, uid, PAGE_SIZES, loadImage, confirmDialog } from './util.js';
 import * as M from './model.js';
 import { applyTheme } from './themes.js';

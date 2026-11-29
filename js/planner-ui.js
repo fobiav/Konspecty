@@ -60,7 +60,7 @@ function lookPicker(anchor, rec, onDone) {
 // ======================================================================
 export class PlannerUI {
   constructor(app) {
-    this.app = app; this.tab = M.settings.plTab || 'lists'; this.view = null;
+    this.app = app; this.tab = M.settings.plTab || 'sched'; this.view = null;
     this.el = h('div', { class: 'planner' });
     this.onCollapse = null;
     PL.on(() => this.renderSoon());
@@ -79,13 +79,14 @@ export class PlannerUI {
     if (!this.el.isConnected) return;
     const st = this.el.querySelector('.pl-body'); const keepScroll = st ? st.scrollTop : 0;
     const head = h('div', { class: 'pl-head' },
-      seg([{ id: 'lists', name: 'Чек-листы' }, { id: 'ch', name: 'Челленджи' }], this.tab, (v) => { this.tab = v; this.view = null; M.settings.plTab = v; M.saveSettings(); this.render(); }, 'pl-seg'),
+      seg([{ id: 'sched', name: 'Расписание' }, { id: 'lists', name: 'Чек-листы' }, { id: 'ch', name: 'Челленджи' }], this.tab, (v) => { this.tab = v; this.view = null; M.settings.plTab = v; M.saveSettings(); this.render(); }, 'pl-seg'),
       h('span', { class: 'sp' }),
-      h('button', { class: 'btn small primary pl-add', title: this.tab === 'lists' ? 'Новый список' : 'Новый челлендж', onclick: (e) => (this.tab === 'lists' ? this.newListDialog() : this.challengeDialog()) }, ico('plus', 16), h('span', {}, 'Создать')),
+      h('button', { class: 'btn small primary pl-add', title: this.tab === 'sched' ? 'Новое событие' : this.tab === 'lists' ? 'Новый список' : 'Новый челлендж', onclick: (e) => (this.tab === 'sched' ? this.eventDialog(null, { date: this.sd || PL.today(), start: Math.min(1380, Math.ceil(PL.nowMin() / 60) * 60), end: Math.min(1440, Math.ceil(PL.nowMin() / 60) * 60 + 60) }) : this.tab === 'lists' ? this.newListDialog() : this.challengeDialog()) }, ico('plus', 16), h('span', {}, 'Создать')),
       this.onCollapse ? h('button', { class: 'ibtn pl-x', title: 'Свернуть панель', onclick: () => this.onCollapse() }, ico('close', 18)) : null);
     const body = h('div', { class: 'pl-body' });
     if (this.view && !PL.get(this.view)) this.view = null;
-    if (this.tab === 'lists') { if (this.view) this.listDetail(body, PL.get(this.view)); else this.listsOverview(body); }
+    if (this.tab === 'sched') this.schedView(body);
+    else if (this.tab === 'lists') { if (this.view) this.listDetail(body, PL.get(this.view)); else this.listsOverview(body); }
     else if (this.view) this.chDetail(body, PL.get(this.view)); else this.chOverview(body);
     this.el.replaceChildren(head, body);
     if (this._sameView === this.view) body.scrollTop = keepScroll;
@@ -386,7 +387,7 @@ export class PlannerHost {
     const go = (v) => { M.settings.plShowTab = v; M.saveSettings(); shelf.root.classList.toggle('show-planner', v); bar.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === (v ? 1 : 0))); if (v) { this.ui.render(); requestAnimationFrame(() => this.fitSide()); } };
     const bar = h('nav', { class: 'pl-tabbar' },
       h('button', { class: on ? '' : 'on', onclick: () => go(false) }, ico('book', 20), h('span', {}, 'Конспекты')),
-      h('button', { class: on ? 'on' : '', onclick: () => go(true) }, ico('check', 20), h('span', {}, 'Чек-листы')));
+      h('button', { class: on ? 'on' : '', onclick: () => go(true) }, ico('check', 20), h('span', {}, 'Планер')));
     return bar;
   }
   fitSide() {
@@ -397,7 +398,7 @@ export class PlannerHost {
     this.side.style.height = Math.max(260, innerHeight - top - (tabs ? 96 : 16)) + 'px';
   }
   strip(onOpen) {
-    return h('button', { class: 'pl-strip', title: 'Открыть чек-листы и челленджи', onclick: onOpen }, ico('check', 18), h('span', {}, 'Чек-листы'));
+    return h('button', { class: 'pl-strip', title: 'Открыть расписание, чек-листы и челленджи', onclick: onOpen }, ico('check', 18), h('span', {}, 'Планер'));
   }
   resizer() {
     const r = h('div', { class: 'pl-resize', title: 'Потяните, чтобы изменить ширину' });
@@ -439,6 +440,6 @@ export class PlannerHost {
   // вставленные в страницы списки обновляются сразу
   emitLive(id) {
     const ed = this.app.editor; if (!ed) return;
-    ed.views && ed.views.forEach((v) => { const pg = v.page; if (!pg) return; pg.objects.forEach((o) => { if (o.type === 'checklist' && (!id || o.listId === id)) v.update(o); }); });
+    ed.views && ed.views.forEach((v) => { const pg = v.page; if (!pg) return; pg.objects.forEach((o) => { if ((o.type === 'checklist' && (!id || o.listId === id)) || o.type === 'schedule') v.update(o); }); });
   }
 }

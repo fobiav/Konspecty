@@ -299,7 +299,8 @@ P.updateCtxBar = function () {
     t('front', 'На передний план', () => this.reorderSel('front'));
     t('layers', 'На задний план', () => this.reorderSel('back'));
     if (one && one.type === 'checklist') t('copy', 'Отвязать: сделать обычным текстом (копией)', () => this.unlinkChecklist(one));
-    if ((one && one.type !== 'checklist') || objs.every((o) => o.type === 'shape' || o.type === 'frame' || o.type === 'banner' || o.type === 'connector')) t('palette', 'Оформление', (e) => this.styleOptions(e.currentTarget));
+    if (one && one.type === 'schedule') t('copy', 'Отвязать: сделать обычным текстом (копией)', () => this.unlinkSchedule(one));
+    if ((one && one.type !== 'checklist' && one.type !== 'schedule') || objs.every((o) => o.type === 'shape' || o.type === 'frame' || o.type === 'banner' || o.type === 'connector')) t('palette', 'Оформление', (e) => this.styleOptions(e.currentTarget));
     if (one && one.type === 'image') t('image', 'Картинка', (e) => this.imageOptions(e.currentTarget));
     if (one && one.type === 'sticker') t('palette', 'Цвета стикера', (e) => this.stickerOptions(e.currentTarget));
     if (one && one.type === 'table') t('table', 'Таблица', (e) => this.tableOptions(e.currentTarget));
@@ -577,4 +578,21 @@ P.unlinkChecklist = async function (o) {
   const pageId = this.selPage; const page = this.pages.get(pageId);
   this.tx(pageId, [o.id], () => { const i = page.objects.indexOf(o); page.objects.splice(i, 1, t); return [o.id, t.id]; });
   this.select([t.id], pageId); toast('Готово: теперь это обычный текст, не связанный с панелью');
+};
+
+P.unlinkSchedule = async function (o) {
+  const PL = await import('./planner.js');
+  const ws = o.week === 'current' || !o.week ? PL.weekKey(PL.today()) : o.week;
+  const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '<p><b>🗓 ' + esc(PL.fmtDate(ws) + ' – ' + PL.fmtDate(PL.addDays(ws, 6))) + '</b></p>';
+  for (let i = 0; i < 7; i++) {
+    const d = PL.addDays(ws, i); const evs = PL.eventsOn(d); if (!evs.length) continue;
+    html += '<p><b>' + PL.WD_FULL[i].replace(/^./, (c) => c.toUpperCase()) + ', ' + esc(PL.fmtDate(d)) + '</b></p><ul data-mk="dot">';
+    evs.forEach((e) => { const tg = (e.tags || []).map((id) => PL.get(id)).filter(Boolean).map((x) => '[' + esc(x.name) + '] ').join(''); html += '<li>' + PL.fmtTime(e.start) + '–' + PL.fmtEnd(e.end) + ' — ' + tg + esc((e.icon ? e.icon + ' ' : '') + e.title) + '</li>'; });
+    html += '</ul>';
+  }
+  const t = newObj('text', { x: o.x, y: o.y, w: Math.max(260, Math.min(o.w, 520)), html, size: 18, color: o.color || '#2f2a3d' });
+  const pageId = this.selPage; const page = this.pages.get(pageId);
+  this.tx(pageId, [o.id], () => { const i = page.objects.indexOf(o); page.objects.splice(i, 1, t); return [o.id, t.id]; });
+  this.select([t.id], pageId); toast('Готово: теперь это обычный текст, не связанный с расписанием');
 };

@@ -132,3 +132,58 @@ export const SHAPE_PATH = {
   moon: 'M15.5 2.8A9.5 9.5 0 1 0 21.2 15 7.6 7.6 0 0 1 15.5 2.8z',
   leaf: 'M20.5 3.5C11 3.5 4 8 4 15.2c0 1.6.4 3 1 4.3 1.3-4.5 4.8-8 9.5-10-4 2.6-7 6.2-8 10.8 1.2.7 2.6 1.2 4.3 1.2 7 0 9.7-7.5 9.7-18z',
 };
+
+// ---- расписание ----
+export const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+export const WD_FULL = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+export const wdOf = (s) => (parseDk(s).getDay() + 6) % 7; // 0 = понедельник
+export const fmtTime = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+export const fmtEnd = (m) => (m >= 1440 ? '24:00' : fmtTime(m));
+export const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+
+export function createEvent(p = {}) {
+  const r = {
+    id: uid(), kind: 'event', title: p.title || 'Событие', icon: p.icon || '', color: p.color || COLORS[2], tags: p.tags || [],
+    date: p.date || today(), start: p.start ?? 600, end: p.end ?? 660,
+    repeat: p.repeat || null, days: p.days || null, until: p.until || null, exceptions: [],
+    place: p.place || '', note: p.note || '', link: p.link || null, created: Date.now(),
+  };
+  if (r.repeat && (!r.days || !r.days.length)) r.days = [wdOf(r.date)];
+  save(r); return r;
+}
+// происходит ли событие в этот день
+export function occursOn(e, day) {
+  if (!e.repeat) return e.date === day;
+  if (day < e.date || (e.until && day > e.until) || (e.exceptions || []).includes(day)) return false;
+  if (!(e.days || [wdOf(e.date)]).includes(wdOf(day))) return false;
+  if (e.repeat === 'biweekly') { const w = diffDays(weekKey(e.date), weekKey(day)) / 7; if (w % 2) return false; }
+  return true;
+}
+export function eventsOn(day) {
+  return all('event').filter((e) => occursOn(e, day)).sort((a, b) => a.start - b.start || b.end - a.end);
+}
+// задачи из чек-листов со сроком на этот день
+export function tasksOn(day) {
+  const out = [];
+  all('list').forEach((l) => l.items.forEach((it) => { if (it.due === day) out.push({ list: l, it }); }));
+  return out;
+}
+export const activeChallengesOn = (day) => all('challenge').filter((c) => day >= c.start && (!c.days || day <= chEnd(c)));
+
+// раскладка пересекающихся событий в колонки
+export function layoutDay(evs) {
+  const res = []; let group = []; let gEnd = -1;
+  const flush = () => {
+    const cols = [];
+    group.forEach((e) => { let c = cols.findIndex((end) => end <= e.start); if (c < 0) { c = cols.length; cols.push(0); } cols[c] = e.end; res.push({ e, col: c }); });
+    const n = cols.length; res.slice(res.length - group.length).forEach((x) => { x.n = n; });
+    group = []; gEnd = -1;
+  };
+  evs.forEach((e) => { if (e.start >= gEnd && group.length) flush(); group.push(e); gEnd = Math.max(gEnd, e.end); });
+  if (group.length) flush();
+  return res;
+}
+
+// теги
+export const tags = () => all('tag');
+export function createTag(name, color) { const r = { id: uid(), kind: 'tag', name, color: color || COLORS[all('tag').length % COLORS.length], created: Date.now() }; save(r); return r; }
