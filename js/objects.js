@@ -5,6 +5,7 @@ import { fontStack, connFamily, DEFAULT_TEXT_FONT, DEFAULT_HEAD_FONT } from './f
 import { livelyHTML } from './richtext.js';
 import { assets } from './db.js';
 import { themeById, currentTheme } from './themes.js';
+import * as PL from './planner.js';
 
 const num = (s) => { let a = 7; for (const c of String(s)) a = (a * 31 + c.charCodeAt(0)) >>> 0; return a; };
 
@@ -39,7 +40,7 @@ export function placeEl(el, o) {
   el.style.left = o.x + 'px'; el.style.top = o.y + 'px';
   if (o.type !== 'connector') {
     el.style.width = (o.type === 'table' ? tableWidth(o) : o.w) + 'px';
-    if (o.type === 'text' || o.type === 'table') el.style.height = ''; else el.style.height = o.h + 'px';
+    if (o.type === 'text' || o.type === 'table' || o.type === 'checklist') el.style.height = ''; else el.style.height = o.h + 'px';
     el.style.transform = o.rot ? `rotate(${o.rot}deg)` : '';
     el.style.transformOrigin = '50% 50%';
   }
@@ -97,7 +98,25 @@ export function fillEl(el, o, ctx = {}) {
     case 'table': return fillTable(el, o, ctx);
     case 'connector': return fillConnector(el, o, ctx);
     case 'sheet': return fillSheet(el, o, ctx);
+    case 'checklist': return fillChecklist(el, o, ctx);
   }
+}
+
+// ---------- Живой чек-лист из панели ----------
+const escH = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fillChecklist(el, o) {
+  const r = PL.get(o.listId);
+  el.style.setProperty('--c', r ? r.color : '#b79be6');
+  el.style.fontFamily = fontStack(o.font || DEFAULT_TEXT_FONT);
+  el.style.fontSize = (o.size || 20) + 'px';
+  el.style.color = o.color || '#2f2a3d';
+  if (!r) { el.innerHTML = '<div class="plc"><div class="plc-h">Список удалён из панели</div></div>'; }
+  else {
+    const items = r.items.map((it) => `<div class="plc-i${it.done ? ' done' : ''}${it.level ? ' sub' : ''}" data-iid="${it.id}"><span class="plc-box"></span><span class="plc-t">${escH(it.text)}</span></div>`).join('');
+    el.innerHTML = `<div class="plc"><div class="plc-h"><span class="plc-ic">${escH(r.icon)}</span>${escH(r.title)}</div>${items}</div>`;
+  }
+  const fit = () => { const hh = el.offsetHeight; if (hh) o.h = hh; };
+  if (el.isConnected) fit(); else requestAnimationFrame(() => el.isConnected && fit());
 }
 
 function fillText(el, o, ctx) {

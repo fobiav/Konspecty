@@ -70,6 +70,8 @@ P.onDown = function (e) {
   if (!this.readMode && e.pointerType !== 'pen' || ['select', 'text', 'hand'].includes(this.tool)) {
     const li = chkHit(e); if (li && !this.readMode) { e.preventDefault(); this.toggleCheck(li); return; }
   }
+  const pbox = e.target.closest && e.target.closest('.o-checklist .plc-box');
+  if (pbox && (e.pointerType !== 'pen' || ['select', 'text', 'hand', 'doc'].includes(this.tool) || this.readMode)) { e.preventDefault(); e.stopPropagation(); this.togglePlannerItem(pbox); return; }
   if (e.target.closest('.tbctl')) return;
   const info = pointerInfo(e); this.pointers.set(e.pointerId, info);
   if (e.pointerType === 'pen') this.lastPen = performance.now();
@@ -528,4 +530,12 @@ P.onKey = function (e) {
     const d = e.shiftKey ? 10 : 1; const dx = e.key === 'ArrowRight' ? d : e.key === 'ArrowLeft' ? -d : 0, dy = e.key === 'ArrowDown' ? d : e.key === 'ArrowUp' ? -d : 0;
     this.nudgeSel(dx, dy);
   }
+};
+
+// отметка пункта во вставленном живом чек-листе
+P.togglePlannerItem = async function (box) {
+  const PL = await import('./planner.js');
+  const el = box.closest('.obj'); const o = el && el.__o; if (!o) return;
+  const r = PL.get(o.listId); const iid = box.parentElement.dataset.iid; const it = r && r.items.find((x) => x.id === iid);
+  if (!it) return; it.done = !it.done; PL.save(r);
 };

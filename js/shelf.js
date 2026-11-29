@@ -11,6 +11,7 @@ export class Shelf {
     this.app = app; this.folderId = M.settings.lastFolder || null; this.filter = { tag: null, fav: false };
     this.root = h('div', { class: 'shelf' });
     M.on('data', () => this.scheduleRender());
+    this.root.addEventListener('scroll', () => this.app.planner && this.app.planner.fitSide(), { passive: true });
   }
   scheduleRender() { clearTimeout(this._t); this._t = setTimeout(() => this.root.isConnected && this.render(), 40); }
   async open(folderId = this.folderId) { this.folderId = folderId; M.settings.lastFolder = folderId; M.saveSettings(); await this.render(); }
@@ -45,7 +46,10 @@ export class Shelf {
       notebooks.forEach((n) => items.append(this.bookCard(n)));
       main.append(items);
     }
-    this.root.replaceChildren(head, bar, main);
+    const side = this.app.planner ? this.app.planner.forShelf(this) : null;
+    this.cols = h('div', { class: 'shelf-cols' }, main, side);
+    this.root.replaceChildren(head, bar, this.cols, this.app.planner ? this.app.planner.tabbar(this) : null);
+    if (this.app.planner) requestAnimationFrame(() => this.app.planner.fitSide());
   }
   go(id) { this.filter = { tag: null, fav: false }; this.open(id); }
 

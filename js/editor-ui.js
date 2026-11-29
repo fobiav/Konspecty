@@ -253,7 +253,9 @@ P.openStickers = function (btn) {
 P.themeColors = function () { const t = getComputedStyle(document.documentElement); return [t.getPropertyValue('--accent').trim() || '#b9a3e6', t.getPropertyValue('--accent2').trim() || '#f4b6c8']; };
 P.viewCenterLocal = function () {
   const pageId = this.activePageId(); const e = this.layout.find((x) => x.id === pageId) || this.layout[0];
-  const [wx, wy] = this.toWorld(this.rect.left + this.rect.width / 2, this.rect.top + this.rect.height / 2);
+  // если справа открыта панель чек-листов — центр видимой части слева от неё
+  const fl = this.root.querySelector('.pl-float.open'); const right = fl ? Math.min(this.rect.right, fl.getBoundingClientRect().left) : this.rect.right;
+  const [wx, wy] = this.toWorld((this.rect.left + right) / 2, this.rect.top + this.rect.height / 2);
   let x = wx - e.x, y = wy - e.y;
   if (!this.isInf) { x = clamp(x, 40, e.w - 40); y = clamp(y, 40, e.h - 40); }
   return { pageId: e.id, x, y };
@@ -296,7 +298,8 @@ P.updateCtxBar = function () {
     t('copy', 'Копировать', () => this.copySel());
     t('front', 'На передний план', () => this.reorderSel('front'));
     t('layers', 'На задний план', () => this.reorderSel('back'));
-    if (one || objs.every((o) => o.type === 'shape' || o.type === 'frame' || o.type === 'banner' || o.type === 'connector')) t('palette', 'Оформление', (e) => this.styleOptions(e.currentTarget));
+    if (one && one.type === 'checklist') t('copy', 'Отвязать: сделать обычным текстом (копией)', () => this.unlinkChecklist(one));
+    if ((one && one.type !== 'checklist') || objs.every((o) => o.type === 'shape' || o.type === 'frame' || o.type === 'banner' || o.type === 'connector')) t('palette', 'Оформление', (e) => this.styleOptions(e.currentTarget));
     if (one && one.type === 'image') t('image', 'Картинка', (e) => this.imageOptions(e.currentTarget));
     if (one && one.type === 'sticker') t('palette', 'Цвета стикера', (e) => this.stickerOptions(e.currentTarget));
     if (one && one.type === 'table') t('table', 'Таблица', (e) => this.tableOptions(e.currentTarget));
@@ -553,4 +556,25 @@ P.openMenu = function (btn) {
   add('Копировать в буфер: всю страницу', () => { this.selectAll(); this.copySel(); this.clearSel(); });
   add('Настройки пера и жестов…', () => a.openSettings());
   popover(btn, items, { side: 'bottom' });
+};
+
+// Живой чек-лист → обычный текстовый блок (копия, дальше живёт сам по себе)
+P.unlinkChecklist = async function (o) {
+  const PL = await import('./planner.js'); const r = PL.get(o.listId);
+  const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '<p><b>' + esc(r ? r.icon + ' ' + r.title : 'Список') + '</b></p>';
+  if (r && r.items.length) {
+    html += '<ul data-mk="chk">'; let open = false;
+    r.items.forEach((it, i) => {
+      const li = '<li' + (it.done ? ' data-done="1"' : '') + '>' + (esc(it.text) || '<br>');
+      if (it.level && i > 0) { html += (open ? '' : '<ul data-mk="chk">') + li + '</li>'; open = true; }
+      else { if (open) { html += '</ul></li>'; open = false; } else if (i > 0) html += '</li>'; html += li; }
+    });
+    html += (open ? '</ul></li>' : '</li>') + '</ul>';
+  }
+  const t = newObj('text', { x: o.x, y: o.y, w: Math.max(240, o.w), html, size: o.size || 20, color: o.color || '#2f2a3d' });
+  if (o.font) t.font = o.font;
+  const pageId = this.selPage; const page = this.pages.get(pageId);
+  this.tx(pageId, [o.id], () => { const i = page.objects.indexOf(o); page.objects.splice(i, 1, t); return [o.id, t.id]; });
+  this.select([t.id], pageId); toast('Готово: теперь это обычный текст, не связанный с панелью');
 };

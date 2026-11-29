@@ -1,7 +1,7 @@
 // Хранилище на IndexedDB. Всё лежит на устройстве.
 const DB_NAME = 'konspekt';
-const DB_VER = 1;
-const STORES = { folders: {}, notebooks: {}, pages: { idx: ['notebookId'] }, assets: {}, fonts: {}, palettes: {}, meta: {} };
+const DB_VER = 2;
+const STORES = { folders: {}, notebooks: {}, pages: { idx: ['notebookId'] }, assets: {}, fonts: {}, palettes: {}, meta: {}, planner: {} };
 let dbp;
 
 function open() {

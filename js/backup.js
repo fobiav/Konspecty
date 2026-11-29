@@ -4,7 +4,7 @@ import * as M from './model.js';
 import { h, openDialog, confirmDialog, download, pickFile, toast } from './util.js';
 
 const MAGIC = 'KFBACKUP1';
-const STORES = ['folders', 'notebooks', 'pages', 'assets', 'fonts', 'palettes'];
+const STORES = ['folders', 'notebooks', 'pages', 'assets', 'fonts', 'palettes', 'planner'];
 
 function strip(v, blobs) {
   if (v instanceof Blob) { blobs.push(v); return { $blob: blobs.length - 1, type: v.type }; }
@@ -20,6 +20,7 @@ function restore(v, blobs) {
 
 export async function makeBackup({ onlyNotebooks = null } = {}) {
   await M.flushAll();
+  try { const PL = await import('./planner.js'); await PL.flush(); } catch (e) { /* нет данных */ }
   const blobs = []; const data = {};
   for (const s of STORES) {
     let rows = await db.all(s);
@@ -28,7 +29,7 @@ export async function makeBackup({ onlyNotebooks = null } = {}) {
       if (s === 'notebooks') rows = rows.filter((r) => set.has(r.id));
       if (s === 'pages') rows = rows.filter((r) => set.has(r.notebookId));
       if (s === 'folders') rows = [];
-      if (s === 'palettes') rows = [];
+      if (s === 'palettes' || s === 'planner') rows = [];
     }
     data[s] = strip(rows, blobs);
   }
@@ -78,6 +79,7 @@ export async function importBackup(file, { replace = false } = {}) {
     for (const n of await db.all('notebooks')) if (n._dup) { n.pageOrder = n.pageOrder.map((p) => p + '_i'); const bm = {}; Object.entries(n.bookmarks || {}).forEach(([k, v]) => { bm[k + '_i'] = v; }); n.bookmarks = bm; delete n._dup; await db.put('notebooks', n); }
   } else if (manifest.settings) { Object.assign(M.settings, manifest.settings); M.saveSettings(); }
   M.dropPageCache && M.dropPageCache(); M.invalidateIndex && M.invalidateIndex(); M.emit('data');
+  try { const PL = await import('./planner.js'); await PL.reloadAll(); } catch (e) { console.warn(e); }
 }
 
 export function backupDialog(app) {

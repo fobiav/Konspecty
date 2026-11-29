@@ -1,4 +1,6 @@
 // Точка входа: приложение «Конспекты»
+import * as PL from './planner.js';
+import { PlannerHost } from './planner-ui.js';
 import { h, toast, openDialog, pickFile, uid, PAGE_SIZES, loadImage, confirmDialog } from './util.js';
 import * as M from './model.js';
 import { applyTheme } from './themes.js';
@@ -32,6 +34,8 @@ class App {
     M.autoPurgeOld && M.autoPurgeOld(30).catch(() => {});
     customFonts.loadAll();
     setTimeout(() => { try { preloadAllFonts(); } catch (_) { /* ignore */ } }, 4000);
+    await PL.load();
+    this.planner = new PlannerHost(this);
     this.root.replaceChildren(this.shelf.root);
     await this.shelf.open();
     window.addEventListener('popstate', (e) => { if (this.editor && !(e.state && e.state.nb)) this.closeNotebook(true); });
@@ -55,10 +59,12 @@ class App {
     history.pushState({ nb: id }, '');
     M.settings.lastOpen = id; M.saveSettings();
     try { await this.editor.init(); } catch (e) { console.error(e); toast('Не удалось открыть: ' + e.message); }
+    if (this.editor && this.planner) this.planner.forEditor(this.editor);
   }
   async closeNotebook(fromPop = false) {
     const ed = this.editor; if (!ed) return;
     this.editor = null;
+    this.planner && this.planner.leaveEditor();
     await ed.destroy();
     this.root.replaceChildren(this.shelf.root);
     M.invalidateIndex && M.invalidateIndex();
