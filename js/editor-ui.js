@@ -54,7 +54,7 @@ P.buildUI = function () {
   this.navNext = iconBtn('right', 'Следующая страница', () => this.next());
   this.navLabel = h('button', { class: 'nav-label', title: 'К странице…', onclick: (e) => this.openTOC(e.currentTarget) }, '1 / 1');
   this.navFit = iconBtn('fullscreen', 'Вписать в экран', () => this.fit(true));
-  this.navAdd = iconBtn('plus', 'Добавить страницу', () => this.addPage());
+  this.navAdd = iconBtn('plus', this.nb.kind === 'board' ? 'Добавить лист' : 'Добавить страницу', (e) => (this.nb.kind === 'board' ? this.boardAddMenu(e.currentTarget) : this.addPage()));
   this.navMark = iconBtn('bookmark', 'Закладка', () => this.toggleBookmark());
   this.zoomLab = h('button', { class: 'zoomlab', title: 'Масштаб и поворот', onclick: (e) => this.viewPopover(e.currentTarget) }, '100%');
   this.nav.append(this.navPrev, this.navLabel, this.navNext, this.navAdd, this.navMark, this.zoomLab, this.navFit);
@@ -95,7 +95,7 @@ P.onToolClick = function (id, btn) {
   this.holdEdit();
   if (this.readMode) this.setReadMode(false);
   if (id === 'sticker') { this.openStickers(btn); return; }
-  if (id === 'image') { this.insertImage(); return; }
+  if (id === 'image') { this.imageMenu(this.dock.querySelector('[data-tool=image]')); return; }
   if (id === 'lasso') { this.selMode = 'lasso'; this.setTool('select'); this.refreshUI(); this.toolOptions(btn, 'lasso'); return; }
   if (id === 'doc') {
     if (this.tool === 'doc') { this.flowClose(); return; }
@@ -125,7 +125,8 @@ P.refreshNav = function () {
   const inf = this.isInf;
   this.nav.classList.toggle('inf', inf);
   this.navLabel.textContent = inf ? (this.nb.kind === 'board' ? 'Доска' : 'Холст') : (this.spread && this.layout[1] ? `${this.cur + 1}–${this.cur + 2} / ${n}` : `${this.cur + 1} / ${n}`);
-  [this.navPrev, this.navNext, this.navAdd, this.navMark, this.navLabel].forEach((b) => { b.style.display = inf ? 'none' : ''; });
+  [this.navPrev, this.navNext, this.navMark, this.navLabel].forEach((b) => { b.style.display = inf ? 'none' : ''; });
+  this.navAdd.style.display = inf && this.nb.kind !== 'board' ? 'none' : '';
   const id = this.nb.pageOrder[this.cur];
   this.navMark.classList.toggle('on', !!(this.nb.bookmarks && this.nb.bookmarks[id]));
   this.zoomLab.textContent = Math.round(this.vt.s * 100) + '%';

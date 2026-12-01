@@ -520,7 +520,7 @@ P.onKey = function (e) {
   if (mod && (e.key === 'y' || e.key === 'н')) { e.preventDefault(); this.redo(); return; }
   if (mod && (e.key === 'c' || e.key === 'с')) { e.preventDefault(); this.copySel(); return; }
   if (mod && (e.key === 'x' || e.key === 'ч')) { e.preventDefault(); this.copySel(); this.deleteSel(); return; }
-  if (mod && (e.key === 'v' || e.key === 'м')) { e.preventDefault(); this.pasteSel(); return; }
+  if (mod && (e.key === 'v' || e.key === 'м')) { return; } // вставка — через событие paste (картинки из буфера, свои объекты, текст)
   if (mod && (e.key === 'd' || e.key === 'в')) { e.preventDefault(); this.duplicateSel(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size) { e.preventDefault(); this.deleteSel(); return; }
   if (e.key === 'ArrowRight' && !this.sel.size && this.nb.view === 'book') { this.next(); return; }

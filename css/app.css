@@ -489,3 +489,16 @@ html[data-dark="1"] .ev-tag{background:color-mix(in srgb,var(--t) 40%,#2a2438);c
 .psw-t{font-size:.78em;opacity:.8;margin:.15em 0}.psw-t.done{text-decoration:line-through;opacity:.45}
 @media(max-width:600px){.sc-title{order:3;flex-basis:100%}.sc-wrap{--gut:38px}}
 @media(max-width:600px){.pl-head{padding:10px}.pl-head .pl-add span:not(.ico){display:none!important}.pl-head .pl-add{padding:8px 10px}.pl-seg .seg-b{padding:6px 8px;font-size:13px}.pl-seg{flex-wrap:nowrap}.sc-bar{gap:6px}.sc-views .seg-b{padding:5px 9px}.sc-title{font-size:14.5px}}
+/* страницы из конспекта на доску */
+.bi-two{display:grid;grid-template-columns:220px 1fr;gap:14px;min-height:340px;max-height:62vh}
+.bi-list{display:flex;flex-direction:column;gap:2px;overflow:auto;border-right:1px solid var(--line);padding-right:8px}
+.bi-list .pm-item.on{background:var(--soft);font-weight:700}
+.bi-grid{display:flex;flex-wrap:wrap;gap:12px;align-content:flex-start;overflow:auto;padding:4px}
+.bi-all{flex-basis:100%}
+.bi-pg{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border-radius:12px;border:2px solid transparent;background:var(--card);cursor:pointer;color:var(--muted)}
+.bi-pg .static-pg{box-shadow:0 2px 8px var(--shadow);border-radius:4px;overflow:hidden;pointer-events:none;background:#fff}
+.bi-pg.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card))}
+.bi-pg.on::after{content:"✓";position:absolute;right:10px;top:10px;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}
+.bi-ph{width:130px;height:180px;background:var(--soft);border-radius:4px}
+.bi-foot{display:flex;align-items:center;gap:10px;margin-top:12px}
+@media(max-width:700px){.bi-two{grid-template-columns:1fr;max-height:none}.bi-list{border-right:0;max-height:150px}}

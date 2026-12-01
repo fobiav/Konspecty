@@ -6,6 +6,7 @@ import { livelyHTML } from './richtext.js';
 import { assets } from './db.js';
 import { themeById, currentTheme } from './themes.js';
 import * as PL from './planner.js';
+import { paperStyle as paperOf } from './paper.js';
 
 const num = (s) => { let a = 7; for (const c of String(s)) a = (a * 31 + c.charCodeAt(0)) >>> 0; return a; };
 
@@ -338,12 +339,12 @@ function fillConnector(el, o, ctx) {
 
 // ---------- Лист доски ----------
 function fillSheet(el, o, ctx) {
-  const paper = ctx.paperStyle ? ctx.paperStyle() : {};
+  const paper = o.bg ? paperOf(o.bg) : ctx.paperStyle ? ctx.paperStyle() : {};
   Object.assign(el.style, paper);
   el.dataset.n = o.n;
   let lab = el.querySelector('.sheet-label');
   if (!lab) { lab = h('div', { class: 'sheet-label' }); el.append(lab); }
-  lab.textContent = 'Лист ' + o.n + ' · ' + (o.format || 'A4');
+  lab.textContent = 'Лист ' + o.n + ' · ' + (o.from ? o.from : (o.format || 'A4'));
 }
 
 // ---------- Габариты и попадание ----------
