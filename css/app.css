@@ -502,3 +502,6 @@ html[data-dark="1"] .ev-tag{background:color-mix(in srgb,var(--t) 40%,#2a2438);c
 .bi-ph{width:130px;height:180px;background:var(--soft);border-radius:4px}
 .bi-foot{display:flex;align-items:center;gap:10px;margin-top:12px}
 @media(max-width:700px){.bi-two{grid-template-columns:1fr;max-height:none}.bi-list{border-right:0;max-height:150px}}
+/* зачёркивание части текста (сочетается с подчёркиваниями) */
+.u-strike{text-decoration-line:line-through;text-decoration-thickness:.075em;text-decoration-color:currentColor}
+.u-strike:is(.u-solid,.u-double,.u-wavy,.u-dotted,.u-dashed,.u-thick){text-decoration-line:underline line-through}

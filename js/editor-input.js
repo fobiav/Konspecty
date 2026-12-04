@@ -219,7 +219,23 @@ P.clampVT = function () {
 P.onWheel = function (e) {
   if (e.target.closest('.tx-in[data-editing="1"]') && !e.ctrlKey) return;
   e.preventDefault();
-  if (e.ctrlKey || e.metaKey) { this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0115)); return; }
+  if (e.ctrlKey || e.metaKey) {
+    // плавный масштаб: один щелчок колеса ≈ 10%, изменение растягивается на несколько кадров
+    let dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    dy = Math.max(-120, Math.min(120, dy));
+    const z = this._wz || (this._wz = { k: 1, x: 0, y: 0, raf: 0 });
+    z.k *= Math.exp(-dy * 0.0009); z.x = e.clientX; z.y = e.clientY;
+    if (!z.raf) {
+      const tick = () => {
+        const step = Math.abs(Math.log(z.k)) < 0.002 ? z.k : Math.exp(Math.log(z.k) * 0.35);
+        z.k /= step; this.zoomAt(z.x, z.y, step);
+        z.raf = Math.abs(Math.log(z.k)) > 0.0005 ? requestAnimationFrame(tick) : 0;
+        if (!z.raf) z.k = 1;
+      };
+      z.raf = requestAnimationFrame(tick);
+    }
+    return;
+  }
   if (e.altKey) { this.rotateAt(e.clientX, e.clientY, -e.deltaY * 0.15); return; }
   const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
   if (this.bookFlipEligible() && Math.abs(dx) > Math.abs(dy) * 1.5 && Math.abs(dx) > 40) {

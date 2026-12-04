@@ -253,10 +253,16 @@ P.openStickers = function (btn) {
 };
 P.themeColors = function () { const t = getComputedStyle(document.documentElement); return [t.getPropertyValue('--accent').trim() || '#b9a3e6', t.getPropertyValue('--accent2').trim() || '#f4b6c8']; };
 P.viewCenterLocal = function () {
-  const pageId = this.activePageId(); const e = this.layout.find((x) => x.id === pageId) || this.layout[0];
   // если справа открыта панель чек-листов — центр видимой части слева от неё
   const fl = this.root.querySelector('.pl-float.open'); const right = fl ? Math.min(this.rect.right, fl.getBoundingClientRect().left) : this.rect.right;
   const [wx, wy] = this.toWorld((this.rect.left + right) / 2, this.rect.top + this.rect.height / 2);
+  // страница, которая сейчас в центре экрана (а не та, где было последнее касание)
+  const curIds = this.isInf ? null : [this.nb.pageOrder[this.cur], this.spread ? this.nb.pageOrder[this.cur + 1] : null];
+  const inside = (x) => wx >= x.x && wx <= x.x + x.w && wy >= x.y && wy <= x.y + x.h;
+  let e = (curIds && this.layout.find((x) => curIds.includes(x.id) && inside(x))) || this.layout.find(inside);
+  if (!e && curIds && this.nb.view !== 'scroll') e = this.layout.find((x) => x.id === curIds[0]);
+  if (!e && this.layout.length) { const d = (x) => Math.hypot(Math.max(x.x - wx, 0, wx - x.x - x.w), Math.max(x.y - wy, 0, wy - x.y - x.h)); e = [...this.layout].sort((a, b) => d(a) - d(b))[0]; }
+  if (!e) { const pageId = this.activePageId(); e = this.layout.find((x) => x.id === pageId) || this.layout[0]; }
   let x = wx - e.x, y = wy - e.y;
   if (!this.isInf) { x = clamp(x, 40, e.w - 40); y = clamp(y, 40, e.h - 40); }
   return { pageId: e.id, x, y };

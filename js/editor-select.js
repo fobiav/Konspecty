@@ -386,21 +386,37 @@ P.deleteSel = function () {
 };
 P.copySel = function () {
   const objs = this.selObjs(); if (!objs.length) return;
-  this.app.clipboard = { objs: clone(objs), from: this.selPage };
+  this.app.clipboard = { objs: clone(objs), from: this.selPage, nb: this.nb.id };
   this.app.toast('Скопировано');
 };
 P.pasteSel = function (offset = 28) {
   const cb = this.app.clipboard; if (!cb || !cb.objs.length) { this.app.toast('Буфер пуст'); return; }
-  const pageId = this.activePageId(); const page = this.pages.get(pageId); if (!page) return;
+  const vc = this.viewCenterLocal();
+  // вставляем на страницу, которая сейчас на экране
+  const pageId = vc.pageId; const page = this.pages.get(pageId); if (!page) return;
+  if (cb.from !== pageId || cb.nb !== this.nb.id) {
+    // другая страница: ставим копию в центр видимой части листа
+    const ctx = this.objCtx(page); let b = null;
+    cb.objs.forEach((o) => { const bb = objBBox(o, ctx); if (!isFinite(bb.x)) return; b = b ? { x: Math.min(b.x, bb.x), y: Math.min(b.y, bb.y), r: Math.max(b.r, bb.x + bb.w), btm: Math.max(b.btm, bb.y + bb.h) } : { x: bb.x, y: bb.y, r: bb.x + bb.w, btm: bb.y + bb.h }; });
+    if (b) {
+      // на обычной странице — на то же место, что и в исходной; на холсте — в центр экрана
+      const w = b.r - b.x, hh = b.btm - b.y; let nx = this.isInf ? vc.x - w / 2 : b.x, ny = this.isInf ? vc.y - hh / 2 : b.y;
+      if (!this.isInf) { nx = clamp(nx, 20, Math.max(20, this.pageW - w - 20)); ny = clamp(ny, 20, Math.max(20, this.pageH - hh - 20)); }
+      return this._pasteAt(cb, page, pageId, nx - b.x, ny - b.y);
+    }
+  }
+  return this._pasteAt(cb, page, pageId, offset, offset);
+};
+P._pasteAt = function (cb, page, pageId, offset, offY) {
   const idMap = new Map(); const objs = clone(cb.objs);
   objs.forEach((o) => { const n = uid(); idMap.set(o.id, n); o.id = n; });
   const sameBoard = cb.from === pageId;
   objs.forEach((o) => {
     if (o.type === 'sheet') { o.n = (page.objects.filter((x) => x.type === 'sheet').length || 0) + 1; }
-    if (o.type === 'stroke') { for (let i = 0; i < o.pts.length; i += 2) { o.pts[i] += offset; o.pts[i + 1] += offset; } }
+    if (o.type === 'stroke') { delete o.anchor; delete o._bb; for (let i = 0; i < o.pts.length; i += 2) { o.pts[i] += offset; o.pts[i + 1] += offY; } invalidate(o); }
     else if (o.type === 'connector') {
-      ['a', 'b'].forEach((k) => { const ref = o[k].id; if (ref && idMap.has(ref)) o[k] = { ...o[k], id: idMap.get(ref) }; else if (ref) o[k] = { x: o[k].x, y: o[k].y }; if (!o[k].id) { o[k].x += offset; o[k].y += offset; } });
-    } else { o.x += offset; o.y += offset; }
+      ['a', 'b'].forEach((k) => { const ref = o[k].id; if (ref && idMap.has(ref)) o[k] = { ...o[k], id: idMap.get(ref) }; else if (ref) o[k] = { x: o[k].x, y: o[k].y }; if (!o[k].id) { o[k].x += offset; o[k].y += offY; } });
+    } else { delete o.flow; o.x += offset; o.y += offY; }
   });
   this.addObjs(pageId, objs);
 };

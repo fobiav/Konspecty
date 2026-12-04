@@ -84,13 +84,17 @@ P.flowTap = function (pageId, e, lx, ly) {
     for (let i = idx - 1; i >= 0 && !base; i--) base = flowOf(this.pages.get(this.nb.pageOrder[i]));
     f = flowProto(this, base);
     const st = ruleGrid(this.nb.bg) ? ruleGrid(this.nb.bg).step : (f.size || 20) * 1.35;
-    f.x = Math.max(g.x, Math.min(g.x + g.w - 140, lx - 4)); f.w = g.x + g.w - f.x;
+    // блок занимает всю ширину между полями, а курсор встаёт ровно туда, куда нажали (отступ только у этой строки)
+    f.x = g.x; f.w = g.w;
+    const ind = Math.round(Math.max(0, Math.min(g.w - 60, lx - g.x)));
+    f.html = ind > 2 ? `<p style="text-indent:${ind}px"><br></p>` : '<p><br></p>';
     f.y = Math.max(g.y - st, Math.min(g.bottom - st, ly - st * 0.8));
     const at = page.objects.filter((o) => o.type === 'sheet').length;
     this.tx(pageId, [], () => { page.objects.splice(at, 0, f); return [f.id]; });
     requestAnimationFrame(() => {
       if (f.snap) this.snapText(pageId, [f.id]);
-      this.startEdit(f, pageId, null); if (this.editing) this.editing.keepEmpty = true;
+      this.startEdit(f, pageId, null); const ed = this.editing; if (!ed) return; ed.keepEmpty = true;
+      const first = leafBlocks(ed.inn)[0]; if (first) { const r = document.createRange(); r.setStart(first, 0); r.collapse(true); R.setRange(r); }
     });
     return;
   }
@@ -100,8 +104,10 @@ P.flowTap = function (pageId, e, lx, ly) {
     // касание ниже или выше текста — добавляем пустые строки до этого места
     this.tx(pageId, [f.id], () => {
       const pad = '<p><br></p>';
-      if (below >= 1) f.html = (f.html || '') + pad.repeat(below);
-      else { const n = Math.min(above, Math.floor((f.y - g.y + st * 0.5) / st)); if (n > 0) { f.html = pad.repeat(n) + (f.html || ''); f.y -= n * st; } }
+      const ind = Math.round(Math.max(0, Math.min(f.w - 60, lx - f.x)));
+      const last = ind > 2 ? `<p style="text-indent:${ind}px"><br></p>` : pad;
+      if (below >= 1) f.html = (f.html || '') + pad.repeat(below - 1) + last;
+      else { const n = Math.min(above, Math.floor((f.y - g.y + st * 0.5) / st)); if (n > 0) { f.html = last + pad.repeat(n - 1) + (f.html || ''); f.y -= n * st; } }
       invalidate(f); return [f.id];
     });
     requestAnimationFrame(() => {
@@ -111,7 +117,15 @@ P.flowTap = function (pageId, e, lx, ly) {
     });
     return;
   }
-  requestAnimationFrame(() => { this.startEdit(f, pageId, { x: e.clientX, y: e.clientY }); if (this.editing) this.editing.keepEmpty = true; });
+  requestAnimationFrame(() => {
+    this.startEdit(f, pageId, { x: e.clientX, y: e.clientY }); const ed = this.editing; if (!ed) return; ed.keepEmpty = true;
+    // пустая строка — курсор ставим туда, куда нажали
+    const r = R.getRange(ed.inn); const blk = r && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('p,div,li,h1,h2,h3,h4');
+    if (blk && blk !== ed.inn && !blk.textContent.trim() && blk.nodeName !== 'LI') {
+      const ind = Math.round(Math.max(0, Math.min(f.w - 60, lx - f.x)));
+      if (ind > 2) { blk.style.textIndent = ind + 'px'; ed.onInput && ed.onInput(); const rr = document.createRange(); rr.setStart(blk, 0); rr.collapse(true); R.setRange(rr); }
+    }
+  });
 };
 
 // ---------- метки абзацев (для привязки рукописного) ----------
@@ -340,6 +354,11 @@ P.startEdit = function (o, pageId, point) {
   const ed = this.editing; if (!ed || !o.flow) return;
   tagBlocks(ed.inn); ed.keepEmpty = true;
   ed.inn.addEventListener('compositionstart', () => { ed.composing = true; });
+  ed.inn.addEventListener('input', (ev) => {
+    if (ev.inputType !== 'insertParagraph') return;
+    const r = R.getRange(ed.inn); const blk = r && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('p,div,h1,h2,h3,h4');
+    if (blk && blk !== ed.inn && blk.style.textIndent) { blk.style.textIndent = ''; if (!blk.getAttribute('style')) blk.removeAttribute('style'); }
+  });
   ed.inn.addEventListener('compositionend', () => { ed.composing = false; this.flowCheckSoon(); });
 };
 const _stop = P.stopEdit;
