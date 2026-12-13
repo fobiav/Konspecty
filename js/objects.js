@@ -4,6 +4,7 @@ import { frameSVG, framePad, shapeSVG, stickerSVG, arrowHeadPath, stickerDefault
 import { fontStack, connFamily, DEFAULT_TEXT_FONT, DEFAULT_HEAD_FONT } from './fonts.js';
 import { livelyHTML } from './richtext.js';
 import { assets } from './db.js';
+import { applyCrop } from './crop.js';
 import { themeById, currentTheme } from './themes.js';
 import * as PL from './planner.js';
 import { paperStyle as paperOf } from './paper.js';
@@ -200,14 +201,14 @@ export function measureText(el, o) {
 }
 
 function fillImage(el, o) {
-  let img = el.querySelector('img');
-  if (!img) { el.innerHTML = ''; img = h('img', { draggable: 'false' }); el.append(img); }
+  let box = el.querySelector(':scope > .imgbox');
+  if (!box) { el.innerHTML = ''; box = h('div', { class: 'imgbox' }, h('img', { draggable: 'false' })); el.append(box); }
+  const img = box.firstChild;
   assets.url(o.asset).then((u) => { if (img.getAttribute('src') !== u) img.src = u; });
   el.style.opacity = o.opacity ?? 1;
   el.dataset.frame = o.frame || 'none';
-  img.style.borderRadius = (o.radius || 0) + 'px';
-  if (o.frame === 'polaroid') { img.style.width = '100%'; img.style.height = 'calc(100% - 38px)'; img.style.objectFit = 'cover'; }
-  else { img.style.width = '100%'; img.style.height = '100%'; img.style.objectFit = o.fit || 'cover'; }
+  img.style.objectFit = o.frame === 'polaroid' ? 'cover' : o.fit || 'cover';
+  applyCrop(box, o);
 }
 
 // ---------- Таблица ----------

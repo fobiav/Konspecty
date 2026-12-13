@@ -4,12 +4,18 @@ import { STD_COLORS, PASTEL_COLORS } from './themes.js';
 import { ico } from './icons.js';
 import * as M from './model.js';
 
-export function closeAllPopovers() { document.querySelectorAll('.popover').forEach((p) => { p.__onClose && p.__onClose(); p.remove(); }); }
+// keep — панель, из которой открывают вложенную: её и её «родителей» не трогаем
+export function closeAllPopovers(keep = null) {
+  const chain = new Set(); for (let k = keep; k; k = k.__parent) chain.add(k);
+  document.querySelectorAll('.popover').forEach((p) => { if (chain.has(p)) return; p.__onClose && p.__onClose(); p.remove(); });
+}
 
 // Показать панель рядом с якорем (элемент или прямоугольник)
 export function popover(anchor, content, { side = 'auto', cls = '', onClose, keep = false, width } = {}) {
-  closeAllPopovers();
+  const parent = anchor && anchor.closest ? anchor.closest('.popover') : null;
+  closeAllPopovers(parent);
   const p = h('div', { class: 'popover ' + cls }, content);
+  p.__parent = parent;
   if (width) p.style.width = width + 'px';
   p.__onClose = onClose;
   document.body.append(p);
@@ -68,6 +74,7 @@ export function colorButton(value, onChange, { allowNone = false, title = 'Цв�
 
 export async function colorPopover(anchor, value, onPick, { allowNone = false } = {}) {
   const pals = await M.palettes.list();
+  if (anchor.isConnected === false) return; // панель успели закрыть
   const box = h('div', { class: 'colorpop' });
   const pick = (c) => {
     addRecent(c); value = c;
@@ -108,7 +115,7 @@ export async function colorPopover(anchor, value, onPick, { allowNone = false } 
     if (!p.colors.includes(c)) p.colors.push(c); await M.palettes.save(p); saveBtn.textContent = 'Добавлено ✓';
   } }, '+ В мою палитру');
   box.append(h('div', { class: 'cgroup' }, h('div', { class: 'clabel' }, 'Свой цвет'), sv, hue, h('div', { class: 'row' }, prev, hex, saveBtn)));
-  box.append(h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn small primary', onclick: () => closeAllPopovers() }, 'Готово')));
+  box.append(h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn small primary', onclick: (e) => e.currentTarget.closest('.popover').remove() }, 'Готово')));
   upd();
   popover(anchor, box, { cls: 'pop-color', width: 268 });
 }

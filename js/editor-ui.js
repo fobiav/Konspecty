@@ -1,13 +1,14 @@
 // Интерфейс редактора: передвижная панель инструментов, свойства, контекстная панель, навигация по страницам
 import { Editor } from './editor.js';
-import { h, clamp, pickFile, downscaleImage, uid, toast } from './util.js';
+import { h, clamp, pickFile, downscaleImage, uid, toast, loadImage } from './util.js';
 import { ico } from './icons.js';
 import * as M from './model.js';
 import * as R from './richtext.js';
 import { popover, closeAllPopovers, slider, seg, colorButton, swatch, iconBtn } from './ui.js';
 import { INK, objBBox, newObj } from './objects.js';
 import { FONTS, FONT_CATS, ensureFont, customFonts, fontStack } from './fonts.js';
-import { FRAME_STYLES, BANNER_STYLES, SHAPE_KINDS, STICKER_CATS, STICKERS, stickerSVG, stickerDefaultSize } from './decor.js';
+import { FRAME_STYLES, BANNER_STYLES, SHAPE_KINDS, STICKER_CATS, STICKERS, stickerSVG, stickerDefaultSize, stickerColorUse } from './decor.js';
+import { CROP_SHAPES, cropShape, cropThumb } from './crop.js';
 import { assets } from './db.js';
 
 const P = Editor.prototype;
@@ -372,16 +373,41 @@ P.styleOptions = function (btn) {
 P.stickerOptions = function (btn) {
   const objs = this.selObjs(); const o = objs[0]; const box = h('div', { class: 'toolopts' });
   const set = (p) => this.tx(this.selPage, [o.id], () => Object.assign(o, p));
-  if (!o.asset) box.append(h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Основной'), colorButton(o.c1, (c) => set({ c1: c }))), h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Дополнительный'), colorButton(o.c2, (c) => set({ c2: c }))));
+  if (!o.asset) {
+    const [u1, u2] = stickerColorUse(o.sid);
+    const row = (label, key) => h('div', { class: 'orow' }, h('span', { class: 'olab' }, label), colorButton(o[key], (c) => set({ [key]: c })));
+    if (u1) box.append(row(u2 ? 'Основной' : 'Цвет', 'c1'));
+    if (u2) box.append(row(u1 ? 'Дополнительный' : 'Цвет', 'c2'));
+  }
   box.append(slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }));
   popover(btn, box, { cls: 'pop-tool' });
 };
 P.imageOptions = function (btn) {
   const o = this.selObjs()[0]; const box = h('div', { class: 'toolopts' });
   const set = (p) => this.tx(this.selPage, [o.id], () => Object.assign(o, p));
-  box.append(slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }), slider({ label: 'Скругление', min: 0, max: 100, value: o.radius || 0, onInput: (v) => set({ radius: v }) }));
-  box.append(h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Рамка'), seg([{ id: 'none', name: 'Нет' }, { id: 'white', name: 'Фото' }, { id: 'tape', name: 'Скотч' }, { id: 'shadow', name: 'Тень' }], o.frame || 'none', (v) => set({ frame: v }))));
-  box.append(h('p', { class: 'hint' }, 'Рисовать можно прямо поверх картинки.'));
+  const setShape = async (id) => {
+    const sh = cropShape(id); const patch = { clip: id === 'none' ? '' : id };
+    let w = o.w, hh = o.h;
+    if (sh.square) w = hh = Math.min(o.w, o.h);
+    else { try { const im = await loadImage(await assets.url(o.asset)); hh = w * im.height / im.width; } catch (_) { /* оставляем как есть */ } }
+    Object.assign(patch, { w, h: hh, x: o.x + (o.w - w) / 2, y: o.y + (o.h - hh) / 2 });
+    patch.radius = sh.rounded ? Math.round(Math.min(w, hh) * 0.18) : 0;
+    if (id === 'none') Object.assign(patch, { zoom: 1, px: 50, py: 50 });
+    set(patch); draw();
+  };
+  const draw = () => {
+    const cur = o.clip || 'none'; const sh = cropShape(cur);
+    box.replaceChildren(...[h('div', { class: 'olab' }, 'Обрезать по фигуре'),
+      h('div', { class: 'cropgrid' }, CROP_SHAPES.map((k) => h('button', { class: 'cropb' + (k.id === cur ? ' on' : ''), title: k.name, onclick: () => setShape(k.id) }, cropThumb(k.id)))),
+      slider({ label: 'Приблизить', min: 100, max: 300, value: Math.round((o.zoom || 1) * 100), onInput: (v) => set({ zoom: v / 100 }), fmt: (v) => v + '%' }),
+      slider({ label: 'Кадр ↔', min: 0, max: 100, value: o.px ?? 50, onInput: (v) => set({ px: v }) }),
+      slider({ label: 'Кадр ↕', min: 0, max: 100, value: o.py ?? 50, onInput: (v) => set({ py: v }) }),
+      cur === 'none' || sh.rounded || cur === 'square' ? slider({ label: 'Скругление', min: 0, max: Math.max(100, Math.round(Math.min(o.w, o.h) / 2)), value: o.radius || 0, onInput: (v) => set({ radius: v }) }) : null,
+      slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }),
+      h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Рамка'), seg([{ id: 'none', name: 'Нет' }, { id: 'white', name: 'Фото' }, { id: 'tape', name: 'Скотч' }, { id: 'shadow', name: 'Тень' }], o.frame || 'none', (v) => set({ frame: v }))),
+      h('p', { class: 'hint' }, 'Рисовать можно прямо поверх картинки.')].filter(Boolean));
+  };
+  draw();
   popover(btn, box, { cls: 'pop-tool' });
 };
 

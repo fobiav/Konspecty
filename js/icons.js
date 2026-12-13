@@ -81,6 +81,9 @@ export const I = {
   paste: "<rect x='6' y='5' width='12' height='16' rx='2'/><path d='M9 5V3h6v2'/>",
   duplicate: "<rect x='4' y='4' width='11' height='11' rx='2'/><rect x='9' y='9' width='11' height='11' rx='2'/>",
   flip: "<path d='M12 3v18M8 7L3 12l5 5M16 7l5 5-5 5'/>",
+  globe: "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'/>",
+  pin: "<path d='M9 4h6l-1 6 3 3v2H7v-2l3-3z'/><path d='M12 15v6'/>",
+  external: "<path d='M14 4h6v6M20 4l-9 9'/><path d='M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/>",
   droplet: "<path d='M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z'/>",
 };
 

@@ -213,6 +213,13 @@ export function stickerSVG(id, c1, c2, w, h) {
   const [vw, vh] = s.vb;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" style="overflow:visible">${s.draw(c1, c2)}</svg>`;
 }
+// какие из двух цветов участвуют в рисунке стикера
+export function stickerColorUse(id) {
+  const s = stickerById(id); if (!s) return [false, false];
+  const draw = (a, b) => s.draw(a, b).replace(/tp[a-z0-9]{1,5}\b/g, ''); // без случайных id у лент
+  const base = draw('#111111', '#222222');
+  return [draw('#eeeeee', '#222222') !== base, draw('#111111', '#eeeeee') !== base];
+}
 export function stickerDefaultSize(id) {
   const s = stickerById(id); const [vw, vh] = s.vb;
   const base = s.tape ? 220 : vw >= 200 ? 240 : 96;

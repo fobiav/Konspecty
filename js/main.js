@@ -1,6 +1,7 @@
 // Точка входа: приложение «Конспекты»
 import * as PL from './planner.js';
 import { PlannerHost } from './planner-ui.js';
+import { WebWindow } from './webwin.js';
 import './sched-ui.js';
 import { h, toast, openDialog, pickFile, uid, PAGE_SIZES, loadImage, confirmDialog } from './util.js';
 import * as M from './model.js';
@@ -39,6 +40,7 @@ class App {
     this.planner = new PlannerHost(this);
     this.root.replaceChildren(this.shelf.root);
     await this.shelf.open();
+    this.web = new WebWindow();
     window.addEventListener('popstate', (e) => { if (this.editor && !(e.state && e.state.nb)) this.closeNotebook(true); });
     window.addEventListener('beforeunload', () => { M.flushAll(); this.editor && this.editor.flushView(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { M.flushAll(); this.editor && this.editor.flushView(); } });
