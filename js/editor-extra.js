@@ -1,6 +1,6 @@
 // Дополнительные операции редактора: листы доски, оглавление, вставка/перетаскивание картинок, выбор ячеек
 import { Editor } from './editor.js';
-import { newObj } from './objects.js';
+import { newObj, mapConnector } from './objects.js';
 import * as M from './model.js';
 import { pageSize, h, openDialog, toast } from './util.js';
 import { popover, closeAllPopovers } from './ui.js';
@@ -126,7 +126,7 @@ P.addPagesToBoard = async function (src, pages) {
       if (c.type === 'stroke') moveStroke(c, x, y);
       else { if (typeof c.x === 'number') c.x += x; if (typeof c.y === 'number') c.y += y; }
       ['from', 'to', 'a', 'b'].forEach((k) => { if (typeof c[k] === 'string' && idMap.has(c[k])) c[k] = idMap.get(c[k]); else if (c[k] && typeof c[k] === 'object' && c[k].id && idMap.has(c[k].id)) c[k].id = idMap.get(c[k].id); });
-      if (c.type === 'connector' && Array.isArray(c.pts)) c.pts = c.pts.map((v, i) => v + (i % 2 ? y : x));
+      if (c.type === 'connector') mapConnector(c, c, (px, py) => [px + x, py + y]);
       added.push(c);
     });
     x += pw + 80;

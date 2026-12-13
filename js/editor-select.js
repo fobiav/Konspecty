@@ -1,6 +1,6 @@
 // Выделение, перемещение, изменение размера, поворот, копирование
 import { Editor } from './editor.js';
-import { objBBox, hitObj, rotPt, objSize, invalidate, newObj, connectorGeom, tableWidth, tableHeight } from './objects.js';
+import { objBBox, hitObj, rotPt, objSize, invalidate, newObj, connectorGeom, mapConnector, tableWidth, tableHeight } from './objects.js';
 import { transformStroke, moveStroke } from './ink.js';
 import { clamp, dist, uid, clone, h, pointInPolygon } from './util.js';
 import * as M from './model.js';
@@ -71,7 +71,12 @@ P.renderSelection = function () {
   const locked = objs.every((o) => o.lock);
   if (objs.length === 1 && objs[0].type === 'connector') {
     const g = connectorGeom(objs[0], ctx);
-    [['a', g.A], ['b', g.B]].forEach(([k, p]) => lay.append(h('div', { class: 'sel-pt handle', dataset: { h: k }, style: { left: p.x + 'px', top: p.y + 'px' } })));
+    const dot = (k, p, cls = '') => lay.append(h('div', { class: 'sel-pt handle' + cls, dataset: { h: k }, style: { left: p.x + 'px', top: p.y + 'px' } }));
+    if (!locked) {
+      g.mids.forEach((p, i) => dot('p' + i, p, ' mid'));
+      g.nodes.slice(1, -1).forEach((p, i) => dot('m' + i, p, ' node'));
+      dot('a', g.A); dot('b', g.B);
+    }
     lay.append(h('div', { class: 'sel-ol', style: { left: '0', top: '0' } }));
     this.updateCtxBar && this.updateCtxBar();
     return;
@@ -206,7 +211,7 @@ P.beginMove = function (e, wx, wy, pageId, tapEdit = false) {
   all.forEach((id) => {
     const o = page.objects.find((x) => x.id === id); if (!o) return;
     if (o.type === 'stroke') orig.set(id, { pts: o.pts.slice() });
-    else if (o.type === 'connector') orig.set(id, { a: clone(o.a), b: clone(o.b) });
+    else if (o.type === 'connector') orig.set(id, { a: clone(o.a), b: clone(o.b), mid: clone(o.mid || []) });
     else orig.set(id, { x: o.x, y: o.y });
   });
   const mut = this.beginMutation(pageId, all);
@@ -227,7 +232,7 @@ P.moveTransform = function (e) {
     op.ids.forEach((id) => {
       const o = page.objects.find((x) => x.id === id); const orig = op.orig.get(id); if (!o || !orig) return;
       if (o.type === 'stroke') { for (let i = 0; i < o.pts.length; i += 2) { o.pts[i] = orig.pts[i] + dx; o.pts[i + 1] = orig.pts[i + 1] + dy; } invalidate(o); v.update(o); }
-      else if (o.type === 'connector') { if (!o.a.id) { o.a.x = orig.a.x + dx; o.a.y = orig.a.y + dy; } if (!o.b.id) { o.b.x = orig.b.x + dx; o.b.y = orig.b.y + dy; } v.update(o); }
+      else if (o.type === 'connector') { mapConnector(o, orig, (x, y) => [x + dx, y + dy]); v.update(o); }
       else { o.x = orig.x + dx; o.y = orig.y + dy; v.update(o); }
     });
     v.updateConnectorsFor(idset);
@@ -240,7 +245,7 @@ P.moveTransform = function (e) {
 
 P.endTransform = function (op, e, cancelled) {
   if (op.locked) { return; }
-  if (cancelled) { this.cancelTransform(op); return; }
+  if (cancelled || (op.added && !op.dragged)) { this.cancelTransform(op); return; }
   if (op.kind === 'move' && !op.moved) {
     // касание без перемещения
     if (op.tapEdit && this.sel.size === 1) {
@@ -271,7 +276,20 @@ P.beginHandle = function (e, name, wx, wy) {
   const ctx = this.objCtx(page);
   let box = null; objs.forEach((o) => { const bb = objBBox(o, ctx); if (isFinite(bb.x)) box = box ? this.union(box, bb) : { ...bb }; });
   const base = { pointerId: e.pointerId, pg: { e: e0 }, page, ids, mut, snap, box, view: this.views.get(this.selPage), handle: name, single: objs.length === 1 && objs[0].type !== 'stroke' ? objs[0] : null, moved: false };
-  if (name === 'a' || name === 'b') { this.op = { ...base, kind: 'resize', endpoint: name }; return; }
+  if (base.single && base.single.type === 'connector' && /^(a|b|m\d+|p\d+)$/.test(name)) {
+    const o = base.single; const op = { ...base, kind: 'resize', endpoint: name, start: [lx, ly] };
+    if (name[0] === 'p') { // потянули за середину — появляется новая точка изгиба
+      const i = +name.slice(1); const p = connectorGeom(o).mids[i];
+      o.mid = o.mid || []; o.mid.splice(i, 0, { x: p.x, y: p.y }); op.endpoint = 'm' + i; op.added = true;
+    } else if (name[0] === 'm') { // двойное касание точки — убрать её
+      const key = o.id + name, t = performance.now();
+      if (this._nodeTap && this._nodeTap.key === key && t - this._nodeTap.t < 450) {
+        this._nodeTap = null; o.mid.splice(+name.slice(1), 1); this.commitMutation(mut); base.view.update(o); this.renderSelection(); return;
+      }
+      this._nodeTap = { key, t };
+    }
+    this.op = op; return;
+  }
   if (name === 'rot') {
     const sg = base.single; const c = sg ? (() => { const [w, hh] = objSize(sg); return [sg.x + w / 2, sg.y + hh / 2]; })() : [box.x + box.w / 2, box.y + box.h / 2];
     this.op = { ...base, kind: 'rotate', center: c, a0: Math.atan2(ly - c[1], lx - c[0]) };
@@ -284,11 +302,11 @@ P.applyResize = function (e, wx, wy) {
   const op = this.op; const page = op.page, v = op.view;
   const lx = wx - op.pg.e.x, ly = wy - op.pg.e.y;
   op.moved = true;
-  if (op.endpoint) { // конец стрелки
+  if (op.endpoint) { // конец или точка изгиба стрелки
     const o = page.objects.find((x) => x.id === op.ids[0]);
-    const tgt = this.hitConnectable(lx, ly, o[op.endpoint === 'a' ? 'b' : 'a'].id);
-    this.setSnapTarget(v, tgt);
-    o[op.endpoint] = tgt ? { id: tgt.id, side: 'auto', x: lx, y: ly } : { x: lx, y: ly };
+    if (Math.hypot(lx - op.start[0], ly - op.start[1]) > 3) { this._nodeTap = null; op.dragged = true; }
+    if (op.endpoint[0] === 'm') o.mid[+op.endpoint.slice(1)] = { x: lx, y: ly };
+    else o[op.endpoint] = { x: lx, y: ly };
     v.update(o); this.renderSelection(); return;
   }
   const hn = op.handle; const [fx, fy, sx, sy] = { nw: [0, 0, -1, -1], n: [0.5, 0, 0, -1], ne: [1, 0, 1, -1], e: [1, 0.5, 1, 0], se: [1, 1, 1, 1], s: [0.5, 1, 0, 1], sw: [0, 1, -1, 1], w: [0, 0.5, -1, 0] }[hn];
@@ -331,7 +349,7 @@ P.applyResize = function (e, wx, wy) {
     const o = page.objects.find((x) => x.id === id); const o0 = op.snap.get(id); if (!o) return;
     const f = (x, y) => [ax + (x - ax) * kx, ay + (y - ay) * ky];
     if (o.type === 'stroke') { o.pts = o0.pts.slice(); transformStroke(o, f, Math.sqrt(kx * ky)); o.size = o0.size * Math.sqrt(kx * ky); }
-    else if (o.type === 'connector') { ['a', 'b'].forEach((k) => { if (!o[k].id) { const [x, y] = f(o0[k].x, o0[k].y); o[k] = { x, y }; } }); }
+    else if (o.type === 'connector') mapConnector(o, o0, f);
     else {
       const [x, y] = f(o0.x, o0.y); o.x = x; o.y = y;
       if (o.type === 'table') { o.colW = o0.colW.map((c) => c * kx); o.rowH = o0.rowH.map((r) => r * ky); }
@@ -357,7 +375,7 @@ P.applyRotate = function (e, wx, wy) {
     op.ids.forEach((id) => {
       const o = page.objects.find((x) => x.id === id); const o0 = op.snap.get(id); if (!o) return;
       if (o.type === 'stroke') { o.pts = o0.pts.slice(); transformStroke(o, (x, y) => rotPt(x, y, cx, cy, deg)); }
-      else if (o.type === 'connector') { ['a', 'b'].forEach((k) => { if (!o[k].id) { const [x, y] = rotPt(o0[k].x, o0[k].y, cx, cy, deg); o[k] = { x, y }; } }); }
+      else if (o.type === 'connector') mapConnector(o, o0, (x, y) => rotPt(x, y, cx, cy, deg));
       else { const [w, hh] = objSize(o0); const [nx, ny] = rotPt(o0.x + w / 2, o0.y + hh / 2, cx, cy, deg); o.x = nx - w / 2; o.y = ny - hh / 2; o.rot = (((o0.rot || 0) + deg) % 360 + 360) % 360; }
       v.update(o);
     });
@@ -415,7 +433,7 @@ P._pasteAt = function (cb, page, pageId, offset, offY) {
     if (o.type === 'sheet') { o.n = (page.objects.filter((x) => x.type === 'sheet').length || 0) + 1; }
     if (o.type === 'stroke') { delete o.anchor; delete o._bb; for (let i = 0; i < o.pts.length; i += 2) { o.pts[i] += offset; o.pts[i + 1] += offY; } invalidate(o); }
     else if (o.type === 'connector') {
-      ['a', 'b'].forEach((k) => { const ref = o[k].id; if (ref && idMap.has(ref)) o[k] = { ...o[k], id: idMap.get(ref) }; else if (ref) o[k] = { x: o[k].x, y: o[k].y }; if (!o[k].id) { o[k].x += offset; o[k].y += offY; } });
+      mapConnector(o, o, (x, y) => [x + offset, y + offY]);
     } else { delete o.flow; o.x += offset; o.y += offY; }
   });
   this.addObjs(pageId, objs);
@@ -427,7 +445,7 @@ P.nudgeSel = function (dx, dy) {
   this.tx(this.selPage, ids, () => {
     objs.forEach((o) => {
       if (o.type === 'stroke') moveStroke(o, dx, dy);
-      else if (o.type === 'connector') { if (!o.a.id) { o.a.x += dx; o.a.y += dy; } if (!o.b.id) { o.b.x += dx; o.b.y += dy; } }
+      else if (o.type === 'connector') mapConnector(o, o, (x, y) => [x + dx, y + dy]);
       else { o.x += dx; o.y += dy; }
     });
   });

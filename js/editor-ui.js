@@ -1,6 +1,6 @@
 // Интерфейс редактора: передвижная панель инструментов, свойства, контекстная панель, навигация по страницам
 import { Editor } from './editor.js';
-import { h, clamp, pickFile, downscaleImage, uid, toast, loadImage } from './util.js';
+import { h, clamp, pickFile, downscaleImage, uid, toast } from './util.js';
 import { ico } from './icons.js';
 import * as M from './model.js';
 import * as R from './richtext.js';
@@ -8,14 +8,14 @@ import { popover, closeAllPopovers, slider, seg, colorButton, swatch, iconBtn } 
 import { INK, objBBox, newObj } from './objects.js';
 import { FONTS, FONT_CATS, ensureFont, customFonts, fontStack } from './fonts.js';
 import { FRAME_STYLES, BANNER_STYLES, SHAPE_KINDS, STICKER_CATS, STICKERS, stickerSVG, stickerDefaultSize, stickerColorUse } from './decor.js';
-import { CROP_SHAPES, cropShape, cropThumb } from './crop.js';
+import { cropDialog } from './crop.js';
 import { assets } from './db.js';
 
 const P = Editor.prototype;
 const TOOLS = [
   ['select', 'Выбор и перемещение'], ['lasso', 'Лассо'], ['pen', 'Ручка'], ['pencil', 'Карандаш'], ['gel', 'Гелевая ручка'], ['fountain', 'Перьевая ручка'],
   ['marker', 'Маркер'], ['brush', 'Кисть'], ['eraser', 'Ластик'], ['doc', 'Печатать на листе (как в Word)'], ['text', 'Текстовый блок'], ['shape', 'Фигуры'], ['frame', 'Рамка с текстом'],
-  ['banner', 'Баннер'], ['table', 'Таблица'], ['connector', 'Стрелка / связь'], ['sticker', 'Стикеры'], ['image', 'Картинка'],
+  ['banner', 'Баннер'], ['table', 'Таблица'], ['connector', 'Стрелка'], ['sticker', 'Стикеры'], ['image', 'Картинка'],
 ];
 const SIZE_RANGE = { pen: [1, 14], pencil: [1, 12], gel: [1, 14], fountain: [2, 20], marker: [6, 40], brush: [3, 50], eraser: [8, 80] };
 
@@ -200,11 +200,11 @@ P.toolOptions = function (btn, tool) {
     box.append(slider({ label: 'Строк', min: 1, max: 20, value: o.rows, onInput: (v) => set({ rows: v }) }), slider({ label: 'Столбцов', min: 1, max: 12, value: o.cols, onInput: (v) => set({ cols: v }) }));
     box.append(h('p', { class: 'hint' }, 'Протяните по листу, чтобы создать таблицу.'));
   } else if (tool === 'connector') {
-    box.append(row('Тип', seg([{ id: 'straight', name: 'Прямая' }, { id: 'curve', name: 'Дуга' }, { id: 'elbow', name: 'Уголком' }], o.mode, (v) => set({ mode: v }))));
+    box.append(row('Тип', seg([{ id: 'smooth', name: 'Плавная' }, { id: 'straight', name: 'Ломаная' }, { id: 'elbow', name: 'Уголком' }], o.line, (v) => set({ line: v }))));
     box.append(row('Цвет', colorButton(o.stroke, (c) => set({ stroke: c }))), slider({ label: 'Толщина', min: 1, max: 12, step: 0.5, value: o.sw, onInput: (v) => set({ sw: v }) }));
     const heads = [{ id: 'none', name: '—' }, { id: 'filled', name: '▶' }, { id: 'open', name: '›' }, { id: 'dot', name: '●' }, { id: 'diamond', name: '◆' }];
     box.append(row('Конец', seg(heads, o.head, (v) => set({ head: v }))), row('Начало', seg(heads, o.tail, (v) => set({ tail: v }))));
-    box.append(h('p', { class: 'hint' }, 'Протяните от одного объекта к другому — стрелка прикрепится и будет следовать за ними.'));
+    box.append(h('p', { class: 'hint' }, 'Протяните от начала до конца стрелки. Чтобы изогнуть, потяните за бледную точку посередине; двойное касание точки убирает её.'));
   }
   popover(btn, box, { cls: 'pop-tool' });
 };
@@ -352,10 +352,12 @@ P.styleOptions = function (btn) {
   const objs = this.selObjs(); const o = objs[0]; const box = h('div', { class: 'toolopts' });
   const set = (p) => this.tx(this.selPage, objs.map((x) => x.id), () => objs.forEach((x) => Object.assign(x, p)));
   const row = (label, el) => h('div', { class: 'orow' }, h('span', { class: 'olab' }, label), el);
-  if (o.type === 'stroke') {
+  if (o.type === 'image') {
+    box.append(...this.outlineRows(o));
+  } else if (o.type === 'stroke') {
     box.append(row('Цвет', colorButton(o.color, (c) => set({ color: c }))), slider({ label: 'Толщина', min: 1, max: 50, step: 0.5, value: o.size, onInput: (v) => set({ size: v }) }));
   } else if (o.type === 'connector') {
-    box.append(row('Тип', seg([{ id: 'straight', name: 'Прямая' }, { id: 'curve', name: 'Дуга' }, { id: 'elbow', name: 'Уголком' }], o.mode, (v) => set({ mode: v }))), row('Цвет', colorButton(o.stroke, (c) => set({ stroke: c }))), slider({ label: 'Толщина', min: 1, max: 12, step: 0.5, value: o.sw, onInput: (v) => set({ sw: v }) }));
+    box.append(row('Тип', seg([{ id: 'smooth', name: 'Плавная' }, { id: 'straight', name: 'Ломаная' }, { id: 'elbow', name: 'Уголком' }], o.mode, (v) => set({ mode: v }))), row('Цвет', colorButton(o.stroke, (c) => set({ stroke: c }))), slider({ label: 'Толщина', min: 1, max: 12, step: 0.5, value: o.sw, onInput: (v) => set({ sw: v }) }));
     const heads = [{ id: 'none', name: '—' }, { id: 'filled', name: '▶' }, { id: 'open', name: '›' }, { id: 'dot', name: '●' }, { id: 'diamond', name: '◆' }];
     box.append(row('Конец', seg(heads, o.head, (v) => set({ head: v }))), row('Начало', seg(heads, o.tail, (v) => set({ tail: v }))), row('Линия', seg([{ id: '', name: '━' }, { id: 'dash', name: '╌' }, { id: 'dot', name: '┈' }], o.dash || '', (v) => set({ dash: v || null }))));
   } else {
@@ -382,32 +384,25 @@ P.stickerOptions = function (btn) {
   box.append(slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }));
   popover(btn, box, { cls: 'pop-tool' });
 };
-P.imageOptions = function (btn) {
-  const o = this.selObjs()[0]; const box = h('div', { class: 'toolopts' });
+// контур картинки (повторяет фигуру обрезки)
+P.outlineRows = function (o) {
   const set = (p) => this.tx(this.selPage, [o.id], () => Object.assign(o, p));
-  const setShape = async (id) => {
-    const sh = cropShape(id); const patch = { clip: id === 'none' ? '' : id };
-    let w = o.w, hh = o.h;
-    if (sh.square) w = hh = Math.min(o.w, o.h);
-    else { try { const im = await loadImage(await assets.url(o.asset)); hh = w * im.height / im.width; } catch (_) { /* оставляем как есть */ } }
-    Object.assign(patch, { w, h: hh, x: o.x + (o.w - w) / 2, y: o.y + (o.h - hh) / 2 });
-    patch.radius = sh.rounded ? Math.round(Math.min(w, hh) * 0.18) : 0;
-    if (id === 'none') Object.assign(patch, { zoom: 1, px: 50, py: 50 });
-    set(patch); draw();
-  };
-  const draw = () => {
-    const cur = o.clip || 'none'; const sh = cropShape(cur);
-    box.replaceChildren(...[h('div', { class: 'olab' }, 'Обрезать по фигуре'),
-      h('div', { class: 'cropgrid' }, CROP_SHAPES.map((k) => h('button', { class: 'cropb' + (k.id === cur ? ' on' : ''), title: k.name, onclick: () => setShape(k.id) }, cropThumb(k.id)))),
-      slider({ label: 'Приблизить', min: 100, max: 300, value: Math.round((o.zoom || 1) * 100), onInput: (v) => set({ zoom: v / 100 }), fmt: (v) => v + '%' }),
-      slider({ label: 'Кадр ↔', min: 0, max: 100, value: o.px ?? 50, onInput: (v) => set({ px: v }) }),
-      slider({ label: 'Кадр ↕', min: 0, max: 100, value: o.py ?? 50, onInput: (v) => set({ py: v }) }),
-      cur === 'none' || sh.rounded || cur === 'square' ? slider({ label: 'Скругление', min: 0, max: Math.max(100, Math.round(Math.min(o.w, o.h) / 2)), value: o.radius || 0, onInput: (v) => set({ radius: v }) }) : null,
-      slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }),
-      h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Рамка'), seg([{ id: 'none', name: 'Нет' }, { id: 'white', name: 'Фото' }, { id: 'tape', name: 'Скотч' }, { id: 'shadow', name: 'Тень' }], o.frame || 'none', (v) => set({ frame: v }))),
-      h('p', { class: 'hint' }, 'Рисовать можно прямо поверх картинки.')].filter(Boolean));
-  };
-  draw();
+  const row = (label, el) => h('div', { class: 'orow' }, h('span', { class: 'olab' }, label), el);
+  const width = slider({ label: 'Толщина контура', min: 0, max: 24, step: 0.5, value: o.sw || 0, onInput: (v) => set({ sw: v, stroke: o.stroke || '#8e6fc7' }) });
+  const color = colorButton(o.stroke || 'none', (c) => {
+    set({ stroke: c, sw: c === 'none' ? 0 : o.sw || 4 });
+    width.querySelector('input').value = o.sw; width.querySelector('.sl-val').textContent = o.sw;
+  }, { allowNone: true });
+  return [row('Контур', color), width, row('Линия', seg([{ id: '', name: '━' }, { id: 'dash', name: '╌' }, { id: 'dot', name: '┈' }], o.dash || '', (v) => set({ dash: v || null })))];
+};
+P.imageOptions = function (btn) {
+  const o = this.selObjs()[0]; const pageId = this.selPage; const box = h('div', { class: 'toolopts' });
+  const set = (p) => this.tx(pageId, [o.id], () => Object.assign(o, p));
+  box.append(h('button', { class: 'btn primary', onclick: () => { closeAllPopovers(); cropDialog(o, set); } }, '✂ Обрезать и кадрировать'),
+    ...this.outlineRows(o),
+    slider({ label: 'Прозрачность', min: 10, max: 100, value: Math.round((o.opacity ?? 1) * 100), onInput: (v) => set({ opacity: v / 100 }), fmt: (v) => v + '%' }),
+    h('div', { class: 'orow' }, h('span', { class: 'olab' }, 'Рамка'), seg([{ id: 'none', name: 'Нет' }, { id: 'white', name: 'Фото' }, { id: 'tape', name: 'Скотч' }, { id: 'shadow', name: 'Тень' }], o.frame || 'none', (v) => set({ frame: v }))),
+    h('p', { class: 'hint' }, 'Рисовать можно прямо поверх картинки.'));
   popover(btn, box, { cls: 'pop-tool' });
 };
 

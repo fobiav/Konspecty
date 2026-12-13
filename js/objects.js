@@ -4,7 +4,7 @@ import { frameSVG, framePad, shapeSVG, stickerSVG, arrowHeadPath, stickerDefault
 import { fontStack, connFamily, DEFAULT_TEXT_FONT, DEFAULT_HEAD_FONT } from './fonts.js';
 import { livelyHTML } from './richtext.js';
 import { assets } from './db.js';
-import { applyCrop } from './crop.js';
+import { renderPicture, dashArray } from './crop.js';
 import { themeById, currentTheme } from './themes.js';
 import * as PL from './planner.js';
 import { paperStyle as paperOf } from './paper.js';
@@ -201,14 +201,9 @@ export function measureText(el, o) {
 }
 
 function fillImage(el, o) {
-  let box = el.querySelector(':scope > .imgbox');
-  if (!box) { el.innerHTML = ''; box = h('div', { class: 'imgbox' }, h('img', { draggable: 'false' })); el.append(box); }
-  const img = box.firstChild;
-  assets.url(o.asset).then((u) => { if (img.getAttribute('src') !== u) img.src = u; });
   el.style.opacity = o.opacity ?? 1;
   el.dataset.frame = o.frame || 'none';
-  img.style.objectFit = o.frame === 'polaroid' ? 'cover' : o.fit || 'cover';
-  applyCrop(box, o);
+  renderPicture(el, o);
 }
 
 // ---------- Таблица ----------
@@ -299,31 +294,63 @@ export function anchorPoint(o, end, other, ctx) {
   return { x: end.x, y: end.y, side: null };
 }
 
-export function connectorGeom(o, ctx = {}) {
-  const ca = o.a.id && ctx.getObj && ctx.getObj(o.a.id), cb = o.b.id && ctx.getObj && ctx.getObj(o.b.id);
-  const rough = (e, c) => (c ? (() => { const [w, hh] = objSize(c); return { x: c.x + w / 2, y: c.y + hh / 2 }; })() : e);
-  const A = anchorPoint(o, o.a, rough(o.b, cb), ctx), B = anchorPoint(o, o.b, rough(o.a, ca), ctx);
-  const dirOf = (s) => ({ r: [1, 0], l: [-1, 0], t: [0, -1], b: [0, 1] }[s]);
-  let pts, d, dFn;
-  const q = (v) => Math.round(v * 10) / 10;
+// Старые стрелки были прикреплены к элементам — превращаем их в свободные, не меняя вид
+export function freeConnector(o, ctx = {}) {
+  if (!o.a.id && !o.b.id && o.mode !== 'curve') return;
+  const target = (e) => (e.id && ctx.getObj ? ctx.getObj(e.id) : null);
+  const rough = (e) => { const c = target(e); if (!c) return e; const [w, hh] = objSize(c); return { x: c.x + w / 2, y: c.y + hh / 2 }; };
+  const A = anchorPoint(o, o.a, rough(o.b), ctx), B = anchorPoint(o, o.b, rough(o.a), ctx);
   if (o.mode === 'curve') {
+    const dirOf = (s) => ({ r: [1, 0], l: [-1, 0], t: [0, -1], b: [0, 1] }[s]);
     const k = Math.max(40, dist([A.x, A.y], [B.x, B.y]) * 0.4);
     const da = A.side ? dirOf(A.side) : [Math.sign(B.x - A.x) || 1, 0], db = B.side ? dirOf(B.side) : [-(Math.sign(B.x - A.x) || 1), 0];
-    const c1 = [A.x + da[0] * k, A.y + da[1] * k], c2 = [B.x + db[0] * k, B.y + db[1] * k];
-    dFn = (ox, oy) => `M${q(A.x - ox)} ${q(A.y - oy)}C${q(c1[0] - ox)} ${q(c1[1] - oy)} ${q(c2[0] - ox)} ${q(c2[1] - oy)} ${q(B.x - ox)} ${q(B.y - oy)}`;
-    pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; pts.push([u * u * u * A.x + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * B.x, u * u * u * A.y + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * B.y]); }
-  } else if (o.mode === 'elbow') {
-    const horiz = A.side ? (A.side === 'l' || A.side === 'r') : Math.abs(B.x - A.x) >= Math.abs(B.y - A.y);
-    if (horiz) { const mx = (A.x + B.x) / 2; pts = [[A.x, A.y], [mx, A.y], [mx, B.y], [B.x, B.y]]; }
+    const seg = [A, { x: A.x + da[0] * k, y: A.y + da[1] * k }, { x: B.x + db[0] * k, y: B.y + db[1] * k }, B];
+    o.mid = [bez(seg, 0.3), bez(seg, 0.7)]; o.mode = 'smooth';
+  }
+  o.a = { x: A.x, y: A.y }; o.b = { x: B.x, y: B.y };
+}
+const bez = ([p0, c1, c2, p1], t) => { const u = 1 - t; const f = (k) => u * u * u * p0[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * p1[k]; return { x: f('x'), y: f('y') }; };
+
+// Двигает все точки стрелки, беря исходные из from
+export function mapConnector(o, from, f) {
+  const pt = (p) => { const [x, y] = f(p.x, p.y); return { x, y }; };
+  o.a = pt(from.a); o.b = pt(from.b); o.mid = (from.mid || []).map(pt);
+}
+
+export function connectorGeom(o, ctx = {}) {
+  const nodes = [o.a, ...(o.mode === 'elbow' ? [] : o.mid || []), o.b].map((p) => ({ x: p.x, y: p.y }));
+  const A = nodes[0], B = nodes[nodes.length - 1];
+  const q = (v) => Math.round(v * 10) / 10;
+  let pts, dFn, mids = [], before, after;
+  if (o.mode === 'elbow') {
+    if (Math.abs(B.x - A.x) >= Math.abs(B.y - A.y)) { const mx = (A.x + B.x) / 2; pts = [[A.x, A.y], [mx, A.y], [mx, B.y], [B.x, B.y]]; }
     else { const my = (A.y + B.y) / 2; pts = [[A.x, A.y], [A.x, my], [B.x, my], [B.x, B.y]]; }
-    dFn = (ox, oy) => 'M' + pts.map((p) => q(p[0] - ox) + ' ' + q(p[1] - oy)).join('L');
-  } else { pts = [[A.x, A.y], [B.x, B.y]]; dFn = (ox, oy) => `M${q(A.x - ox)} ${q(A.y - oy)}L${q(B.x - ox)} ${q(B.y - oy)}`; }
-  const last = pts[pts.length - 1], prev = pts[pts.length - 2], first = pts[0], nxt = pts[1];
+  } else {
+    // плавная кривая через все точки (или ломаная)
+    const k = o.mode === 'straight' ? 0 : 1 / 6;
+    const segs = nodes.slice(0, -1).map((p1, i) => {
+      const p2 = nodes[i + 1], p0 = nodes[i - 1] || p1, p3 = nodes[i + 2] || p2;
+      return k ? [p1, { x: p1.x + (p2.x - p0.x) * k, y: p1.y + (p2.y - p0.y) * k }, { x: p2.x - (p3.x - p1.x) * k, y: p2.y - (p3.y - p1.y) * k }, p2]
+        : [p1, { x: p1.x + (p2.x - p1.x) / 3, y: p1.y + (p2.y - p1.y) / 3 }, { x: p2.x - (p2.x - p1.x) / 3, y: p2.y - (p2.y - p1.y) / 3 }, p2];
+    });
+    mids = segs.map((s) => bez(s, 0.5));
+    pts = [[A.x, A.y]];
+    segs.forEach((s) => { for (let i = 1; i <= 16; i++) { const p = bez(s, i / 16); pts.push([p.x, p.y]); } });
+    dFn = (ox, oy) => `M${q(A.x - ox)} ${q(A.y - oy)}` + segs.map((s) => 'C' + s.slice(1).map((p) => `${q(p.x - ox)} ${q(p.y - oy)}`).join(' ')).join('');
+    before = segs[0]; after = segs[segs.length - 1];
+  }
+  if (!dFn) dFn = (ox, oy) => 'M' + pts.map((p) => q(p[0] - ox) + ' ' + q(p[1] - oy)).join('L');
+  // направление наконечников — по касательной к линии
+  const last = pts[pts.length - 1], first = pts[0];
+  let prev = pts[pts.length - 2], nxt = pts[1];
+  if (after && dist([after[2].x, after[2].y], last) > 0.5) prev = [after[2].x, after[2].y];
+  if (before && dist([before[1].x, before[1].y], first) > 0.5) nxt = [before[1].x, before[1].y];
   const angB = Math.atan2(last[1] - prev[1], last[0] - prev[0]), angA = Math.atan2(first[1] - nxt[1], first[0] - nxt[0]);
-  return { A, B, pts, dFn, angA, angB };
+  return { A, B, nodes, mids, pts, dFn, angA, angB };
 }
 
 function fillConnector(el, o, ctx) {
+  freeConnector(o, ctx);
   const g = connectorGeom(o, ctx);
   const m = 24 + o.sw * 3;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -334,7 +361,7 @@ function fillConnector(el, o, ctx) {
   const hs = (kind, x, y, ang) => { const hp = arrowHeadPath(kind, x - x0, y - y0, ang, sz); return hp ? `<path d="${hp.d}" fill="${hp.fill ? o.stroke : 'none'}" stroke="${o.stroke}" stroke-width="${o.sw}" stroke-linejoin="round" stroke-linecap="round"/>` : ''; };
   // линия сдвинута в локальные координаты
   const shifted = g.dFn(x0, y0);
-  el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${x1 - x0}" height="${y1 - y0}" style="overflow:visible"><path d="${shifted}" fill="none" stroke="${o.stroke}" stroke-width="${o.sw}" stroke-linecap="round" stroke-linejoin="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ''}/>${hs(o.head, g.B.x, g.B.y, g.angB)}${hs(o.tail, g.A.x, g.A.y, g.angA)}</svg>`;
+  el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${x1 - x0}" height="${y1 - y0}" style="overflow:visible"><path d="${shifted}" fill="none" stroke="${o.stroke}" stroke-width="${o.sw}" stroke-linecap="round" stroke-linejoin="round"${o.dash ? ` stroke-dasharray="${dashArray(o.dash, o.sw)}"` : ''}/>${hs(o.head, g.B.x, g.B.y, g.angB)}${hs(o.tail, g.A.x, g.A.y, g.angA)}</svg>`;
   o._geom = g;
 }
 

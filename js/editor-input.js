@@ -17,7 +17,7 @@ export const TOOL_DEFAULTS = {
   text: { color: '#2f2a3d', size: 22, font: null },
   shape: { kind: 'rect', stroke: '#4a4458', sw: 3, fill: 'none', fillOp: 1, dash: null },
   frame: { style: 'round' }, banner: { style: 'ribbon' },
-  connector: { mode: 'straight', stroke: '#4a4458', sw: 3, head: 'filled', tail: 'none', dash: null },
+  connector: { line: 'smooth', stroke: '#4a4458', sw: 3, head: 'filled', tail: 'none', dash: null },
   table: { rows: 4, cols: 3 },
 };
 P.toolOpts = function (t) {
@@ -465,38 +465,25 @@ P.endCreate = function (op, e, cancelled) {
 };
 
 // ---------- Стрелки-связи ----------
-P.hitConnectable = function (wx, wy, skipId) {
-  const hit = this.hitTest(wx, wy, { noStrokes: true, noConnectors: true, skip: skipId });
-  return hit ? hit.obj : null;
-};
 P.beginConnector = function (e, wx, wy) {
   const pg = this.pageAtWorld(wx, wy); if (!pg || !pg.view) return;
   this.active = pg.e.id;
   const to = this.toolOpts('connector');
   const lx = wx - pg.e.x, ly = wy - pg.e.y;
-  const src = this.hitConnectable(lx, ly);
-  const o = newObj('connector', { a: src ? { id: src.id, side: 'auto', x: lx, y: ly } : { x: lx, y: ly }, b: { x: lx, y: ly }, mode: to.mode, stroke: to.stroke, sw: to.sw, head: to.head, tail: to.tail, dash: to.dash });
+  // стрелка идёт ровно от точки нажатия до точки, где отпустили
+  const o = newObj('connector', { a: { x: lx, y: ly }, b: { x: lx, y: ly }, mid: [], mode: to.line, stroke: to.stroke, sw: to.sw, head: to.head, tail: to.tail, dash: to.dash });
   const el = this.makeTempEl(pg.view, o);
-  this.op = { kind: 'connector', pointerId: e.pointerId, pg, o, el, sx: e.clientX, sy: e.clientY, target: null };
+  this.op = { kind: 'connector', pointerId: e.pointerId, pg, o, el, sx: e.clientX, sy: e.clientY };
 };
 P.makeTempEl = function (view, o) {
   const el = view.add(o); el.classList.add('temp'); return el;
 };
 P.moveConnector = function (e) {
   const op = this.op; const [wx, wy] = this.toWorld(e.clientX, e.clientY);
-  const lx = wx - op.pg.e.x, ly = wy - op.pg.e.y;
-  const tgt = this.hitConnectable(lx, ly, op.o.a.id);
-  this.setSnapTarget(op.pg.view, tgt);
-  op.target = tgt;
-  op.o.b = tgt ? { id: tgt.id, side: 'auto', x: lx, y: ly } : { x: lx, y: ly };
+  op.o.b = { x: wx - op.pg.e.x, y: wy - op.pg.e.y };
   op.pg.view.update(op.o);
 };
-P.setSnapTarget = function (view, obj) {
-  view.el.querySelectorAll('.snap-target').forEach((n) => n.classList.remove('snap-target'));
-  if (obj) { const el = view.els.get(obj.id); el && el.classList.add('snap-target'); }
-};
 P.endConnector = function (op, e, cancelled) {
-  this.setSnapTarget(op.pg.view, null);
   op.pg.view.remove(op.o.id);
   if (cancelled || dist([e.clientX, e.clientY], [op.sx, op.sy]) < 14) return;
   const g = op.o;
